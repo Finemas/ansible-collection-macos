@@ -48,3 +48,15 @@
           ansible.builtin.assert:
             that: "'Homebrew cannot run as root; set homebrew_user' in ansible_failed_result.msg"
             quiet: true
+
+- name: Verify homebrew dry run
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Include role in check mode
+      ansible.builtin.include_role:
+        name: finemas.macos.homebrew
+        apply:
+          check_mode: true
+      vars:
+        homebrew_formulae: [hello]
