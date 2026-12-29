@@ -83,6 +83,35 @@ class Token(unittest.TestCase):
         commands = "\n".join(step.get("run", "") for step in self.job["steps"])
         self.assertIn("main/.github/answer.sh", commands)
         self.assertNotIn("change/", commands)
+        folders = {step["with"]["path"]: step["with"].get("ref") for step in self.job["steps"] if "checkout" in step.get("uses", "")}
+        self.assertEqual(folders, {"main": None, "change": "${{ steps.request.outputs.commit }}"})  # without `ref` it is main
+
+    def test_the_agent_can_only_read(self):
+        command = next(step["run"] for step in self.job["steps"] if "claude -p" in step.get("run", ""))
+        self.assertIn('--tools "Read,Grep,Glob" --disallowedTools "Read(//proc/**)"', command)  # /proc holds the token
+        self.assertIn("--safe-mode --setting-sources user", command)  # no settings and no instructions from the change
+        self.assertEqual(self.job["permissions"], {"contents": "read", "pull-requests": "write"})
+        self.assertEqual(list(WORKFLOWS["review.yml"]["jobs"]), ["review"])
+
+    def test_a_stranger_cannot_stop_the_review_the_owner_started(self):
+        self.assertIn("github.event_name", WORKFLOWS["review.yml"]["concurrency"]["group"])
+
+    def test_the_change_cannot_hide_its_lines(self):
+        step = next(step for step in self.job["steps"] if "change.diff" in step.get("run", "") and "claude" not in step["run"])
+        with tempfile.TemporaryDirectory() as tmp:
+            change = pathlib.Path(tmp) / "change"
+            git = ["git", "-C", str(change), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"]
+            subprocess.run(["git", "init", "-q", str(change)], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+            base = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+            (change / ".gitattributes").write_text("* -diff\n")
+            (change / "role.yml").write_text("a dangerous line\n")
+            subprocess.run([*git, "add", "-A"], check=True)
+            subprocess.run([*git, "commit", "-q", "-m", "change"], check=True)
+            (pathlib.Path(tmp) / "request.json").write_text(json.dumps({"user": {"login": "stranger"}, "title": "T", "body": None}))
+            subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], check=True, cwd=tmp,
+                           env={"PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": tmp, "RUNNER_TEMP": tmp, "BASE": base})
+            self.assertIn("+a dangerous line", (pathlib.Path(tmp) / "change.diff").read_text())
 
     def find(self, number):
         step = next(step for step in self.job["steps"] if step.get("id") == "request")
