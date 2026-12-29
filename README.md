@@ -38,7 +38,7 @@ tests/run.sh <role> [scenario] [--inventory localhost|vm]
 
 Runs `tests/integration/<role>/<scenario>/converge.yml` twice (the second run must report `changed=0`), then `verify.yml`. `tests/vm.sh up|down` manages a disposable [Tart](https://tart.run) macOS VM for the `vm` inventory.
 
-In CI the scenarios of a role run one after another on one Mac. A scenario that installs or removes the same things as another one gets its own with an empty file `own-mac`; one with `vm-only` runs only in a VM.
+In CI the scenarios of a role run one after another on one Mac. A scenario that installs or removes the same things as another one gets its own with an empty file `own-mac`; CI leaves out one with `vm-only`: run it by hand with `--inventory vm`.
 
 ## Contributing
 
@@ -52,7 +52,7 @@ flowchart LR
   C -. "something to repair" .-> A
 ```
 
-What a change has to keep is in [REVIEW.md](REVIEW.md), how to describe it in [AGENTS.md](AGENTS.md). The agent only reads the change and starts nothing from it; its answer is advice. On a merge request of somebody else the check `review` counts as skipped, so look for the review itself. A new role or option needs a scenario in `tests/integration`.
+What a change has to keep is in [REVIEW.md](REVIEW.md), how to describe it in [AGENTS.md](AGENTS.md). The agent only reads the change and starts nothing from it; its answer is advice, and it never approves what somebody else wrote. On a merge request of somebody else the check `review` counts as skipped, so look for the review itself. A new role or option needs a scenario in `tests/integration`.
 
 ## Credits
 

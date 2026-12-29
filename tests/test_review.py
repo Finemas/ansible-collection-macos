@@ -14,7 +14,7 @@ WORKFLOWS = {path.name: yaml.safe_load(path.read_text()) for path in (GITHUB / "
 class Answer(unittest.TestCase):
     """answer.sh turns what the agent wrote into a review."""
 
-    def posts(self, answer, github_works=True):
+    def posts(self, answer, github_works=True, owners="true"):
         """What was sent to GitHub for this answer, and whether the check is green. The log is in self.log."""
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
@@ -22,7 +22,7 @@ class Answer(unittest.TestCase):
             (root / "gh").chmod(0o755)
             (root / "calls").touch()
             (root / "answer.json").write_text(answer if isinstance(answer, str) else json.dumps(answer))
-            job = subprocess.run(["/bin/bash", str(GITHUB / "answer.sh"), str(root / "answer.json"), "7", "abc123"], capture_output=True, text=True,
+            job = subprocess.run(["/bin/bash", str(GITHUB / "answer.sh"), str(root / "answer.json"), "7", "abc123", owners], capture_output=True, text=True,
                                  env={"PATH": f"{root}:/opt/homebrew/bin:/usr/bin:/bin", "TMPDIR": tmp})
             self.log = job.stdout
             return (root / "calls").read_text(), job.returncode == 0
@@ -37,6 +37,16 @@ class Answer(unittest.TestCase):
         self.assertIn("commit_id=abc123", sent)  # the commit it read, a later push stays without approval
         self.assertIn("Adds a role.", sent)
         self.assertTrue(green)
+
+    def test_never_approves_what_somebody_else_wrote(self):
+        for owners in ("false", "", "null"):  # their text could have talked the agent into it
+            with self.subTest(owners=owners):
+                sent, green = self.posts(self.answer("approve"), owners=owners)
+                self.assertNotIn("APPROVE", sent)
+                self.assertIn("event=COMMENT", sent)
+                self.assertIn("Adds a role.", sent)
+                self.assertTrue(green)
+                self.assertIn("event=REQUEST_CHANGES", self.posts(self.answer("request_changes"), owners=owners)[0])
 
     def test_asks_for_changes_and_is_red(self):
         sent, green = self.posts(self.answer("request_changes"))
@@ -113,23 +123,32 @@ class Token(unittest.TestCase):
                            env={"PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": tmp, "RUNNER_TEMP": tmp, "BASE": base})
             self.assertIn("+a dangerous line", (pathlib.Path(tmp) / "change.diff").read_text())
 
-    def find(self, number):
+    def find(self, number, author="o", repo="o/r"):
         step = next(step for step in self.job["steps"] if step.get("id") == "request")
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
-            request = {"number": 7, "head": {"sha": "abc"}, "base": {"sha": "def"}, "title": "T", "body": "x\ncommit=evil"}
+            request = {"number": 7, "user": {"login": author}, "head": {"sha": "abc", "repo": repo and {"full_name": repo}}, "base": {"sha": "def"},
+                       "title": "T", "body": "x\ncommit=evil"}
             (root / "request").write_text(json.dumps(request))
             (root / "gh").write_text(f'#!/bin/bash\necho "$*" >>"{root}/calls"\ncat "{root}/request"\n')
             (root / "gh").chmod(0o755)
             (root / "calls").touch()
             (root / "output").touch()
             job = subprocess.run(["/bin/bash", "-eo", "pipefail", "-c", step["run"]], cwd=root, capture_output=True, text=True,
-                                 env={"PATH": f"{root}:/opt/homebrew/bin:/usr/bin:/bin", "NUMBER": number, "GH_REPO": "o/r", "RUNNER_TEMP": tmp,
+                                 env={"PATH": f"{root}:/opt/homebrew/bin:/usr/bin:/bin", "NUMBER": number, "GH_REPO": "o/r", "GITHUB_REPOSITORY_OWNER": "o", "RUNNER_TEMP": tmp,
                                       "GITHUB_OUTPUT": str(root / "output")})
             return job.returncode == 0, (root / "calls").read_text(), (root / "output").read_text()
 
     def test_reads_the_commit_and_its_base(self):
-        self.assertEqual(self.find("7"), (True, "api repos/o/r/pulls/7\n", "number=7\ncommit=abc\nbase=def\n"))
+        self.assertEqual(self.find("7"), (True, "api repos/o/r/pulls/7\n", "number=7\ncommit=abc\nbase=def\nowners=true\n"))
+
+    def test_knows_whose_the_change_is(self):
+        for author, repo in (("stranger", "o/r"), ("o", "stranger/r"), ("stranger", "stranger/r"), ("stranger", None)):
+            with self.subTest(author=author, repo=repo):
+                self.assertIn("\nowners=false\n", self.find("7", author, repo)[2])
+        answer = next(step for step in self.job["steps"] if "answer.sh" in step.get("run", ""))
+        self.assertEqual(answer["env"]["OWNERS"], "${{ steps.request.outputs.owners }}")
+        self.assertTrue(answer["run"].endswith('"$COMMIT" "$OWNERS"'))
 
     def test_refuses_what_is_not_a_number(self):
         for number in ("", "7/merge", "../../x", "7 -X DELETE"):
