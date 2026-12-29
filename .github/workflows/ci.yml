@@ -32,6 +32,7 @@ jobs:
       - run: ansible-lint --offline
       - run: ansible-galaxy collection build --force
       - run: python tests/test_review.py
+      - run: python tests/test_ci.py
       - run: shellcheck .github/answer.sh tests/run.sh tests/vm.sh
 
   security: # passwords and keys in the whole history, holes in these workflows
@@ -71,7 +72,7 @@ jobs:
           fi
           grep -q "Idempotence failed" <<<"$out" || { echo "$out"; echo "missing 'Idempotence failed'" >&2; exit 1; }
 
-  scenarios:
+  scenarios: # GitHub has few Macs, so the scenarios of a role share one, unless a file `own-mac` says they would spoil each other
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.find.outputs.matrix }}
@@ -83,10 +84,11 @@ jobs:
         run: |
           matrix="$(find tests/integration -mindepth 2 -maxdepth 2 -type d \
             -not -path 'tests/integration/_*' \
-            -exec sh -c 'test ! -e "$1/vm-only"' _ {} \; -print \
-            | sed 's|tests/integration/||' \
-            | jq -R 'split("/") | {role: .[0], scenario: .[1]}' \
-            | jq -sc '{include: .}')"
+            -exec sh -c 'test ! -e "$1/vm-only"' _ {} \; \
+            -exec sh -c 'test -e "$1/own-mac" && echo "$1/own" || echo "$1/shared"' _ {} \; \
+            | sort | jq -R 'split("/") | {role: .[2], scenario: .[3], own: (.[4] == "own")}' \
+            | jq -sc 'group_by([.role, if .own then .scenario else "" end])
+                      | {include: map({role: .[0].role, scenarios: map(.scenario) | join(" ")})}')"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   integration:
@@ -105,7 +107,13 @@ jobs:
           python-version: "3.12"
       - name: Install tooling
         run: pip install ansible==14.7.0 # brings community.general 13 too
-      - run: tests/run.sh "$ROLE" "$SCENARIO" --inventory localhost
+      - run: |
+          read -ra scenarios <<<"$SCENARIOS"
+          failed=()
+          for scenario in "${scenarios[@]}"; do
+            tests/run.sh "$ROLE" "$scenario" --inventory localhost || failed+=("$scenario")
+          done
+          [ "${#failed[@]}" = 0 ] || { echo "Failed: ${failed[*]}" >&2; exit 1; }
         env: # names of folders in a merge request, so never straight into the command
           ROLE: ${{ matrix.role }}
-          SCENARIO: ${{ matrix.scenario }}
+          SCENARIOS: ${{ matrix.scenarios }}

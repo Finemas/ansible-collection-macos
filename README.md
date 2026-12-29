@@ -38,6 +38,8 @@ tests/run.sh <role> [scenario] [--inventory localhost|vm]
 
 Runs `tests/integration/<role>/<scenario>/converge.yml` twice (the second run must report `changed=0`), then `verify.yml`. `tests/vm.sh up|down` manages a disposable [Tart](https://tart.run) macOS VM for the `vm` inventory.
 
+In CI the scenarios of a role run one after another on one Mac. A scenario that installs or removes the same things as another one gets its own with an empty file `own-mac`; one with `vm-only` runs only in a VM.
+
 ## Contributing
 
 Issues and merge requests are welcome.
