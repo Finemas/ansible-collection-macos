@@ -44,7 +44,8 @@ jobs:
         run: |
           [[ "$NUMBER" =~ ^[0-9]+$ ]] || { echo "Not a number: $NUMBER"; exit 1; }
           gh api "repos/$GH_REPO/pulls/$NUMBER" >"$RUNNER_TEMP/request.json"
-          jq -r '"number=\(.number)", "commit=\(.head.sha)", "base=\(.base.sha)"' "$RUNNER_TEMP/request.json" >>"$GITHUB_OUTPUT"
+          jq -r '"number=\(.number)", "commit=\(.head.sha)", "base=\(.base.sha)",
+            "owners=\(.user.login == env.GITHUB_REPOSITORY_OWNER and .head.repo.full_name == env.GH_REPO)"' "$RUNNER_TEMP/request.json" >>"$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: main
@@ -85,4 +86,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           NUMBER: ${{ steps.request.outputs.number }}
           COMMIT: ${{ steps.request.outputs.commit }}
-        run: main/.github/answer.sh "$RUNNER_TEMP/answer.json" "$NUMBER" "$COMMIT"
+          OWNERS: ${{ steps.request.outputs.owners }}
+        run: main/.github/answer.sh "$RUNNER_TEMP/answer.json" "$NUMBER" "$COMMIT" "$OWNERS"
