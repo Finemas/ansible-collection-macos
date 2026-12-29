@@ -27,11 +27,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install tooling
-        run: pip install "ansible-core~=2.21.0" ansible-lint==26.11.1 yamllint==1.38.0
-      - name: Install dependencies
-        run: ansible-galaxy collection install community.general
+        run: pip install ansible==14.7.0 ansible-lint==26.11.1 yamllint==1.38.0 # brings community.general 13 too, so nothing depends on Galaxy
       - run: yamllint .
-      - run: ansible-lint
+      - run: ansible-lint --offline
       - run: ansible-galaxy collection build --force
       - run: python tests/test_review.py
       - run: shellcheck .github/answer.sh tests/run.sh tests/vm.sh
@@ -62,7 +60,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install ansible-core
-        run: pip install "ansible-core~=2.21.0"
+        run: pip install ansible-core==2.21.7
       - name: Selftest passes
         run: tests/run.sh _selftest
       - name: Broken scenario is detected
@@ -106,9 +104,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install tooling
-        run: pip install "ansible-core~=2.21.0"
-      - name: Install dependencies
-        run: ansible-galaxy collection install community.general
+        run: pip install ansible==14.7.0 # brings community.general 13 too
       - run: tests/run.sh "$ROLE" "$SCENARIO" --inventory localhost
         env: # names of folders in a merge request, so never straight into the command
           ROLE: ${{ matrix.role }}
