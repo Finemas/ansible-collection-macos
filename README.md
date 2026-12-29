@@ -2,7 +2,7 @@
 
 Ansible collection that sets up an Apple Silicon Mac: Homebrew packages, macOS defaults, dotfiles and a launchd-driven `ansible-pull`.
 
-Target: Apple Silicon (arm64), macOS 15 or newer, Homebrew in `/opt/homebrew`. Requires ansible-core 2.17 or newer.
+Target: Apple Silicon (arm64), macOS 15 or newer, Homebrew in `/opt/homebrew`. Requires ansible-core 2.18 or newer.
 
 ## Install
 
@@ -52,7 +52,7 @@ flowchart LR
   C -. "something to repair" .-> A
 ```
 
-What a change has to keep is in [REVIEW.md](REVIEW.md), how to describe it in [AGENTS.md](AGENTS.md). The agent only reads the change and starts nothing from it; its answer is advice. A new role or option needs a scenario in `tests/integration`.
+What a change has to keep is in [REVIEW.md](REVIEW.md), how to describe it in [AGENTS.md](AGENTS.md). The agent only reads the change and starts nothing from it; its answer is advice. On a merge request of somebody else the check `review` counts as skipped, so look for the review itself. A new role or option needs a scenario in `tests/integration`.
 
 ## Credits
 

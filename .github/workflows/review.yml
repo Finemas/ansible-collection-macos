@@ -16,7 +16,8 @@ defaults:
   run:
     shell: bash # stops when any part of a pipe fails
 concurrency:
-  group: review-${{ github.event.pull_request.number || inputs.number }}
+  # With the event: a push of a stranger must not stop the review the owner has started.
+  group: review-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.number }}
   cancel-in-progress: true
 
 jobs:
@@ -61,7 +62,8 @@ jobs:
           {
             jq -r '"Author: \(.user.login)\nTitle: \(.title)\n\nDescription:\n\(.body // "")\n\nCommits:"' "$RUNNER_TEMP/request.json"
             git -C change log --no-merges --format='- %B' "$BASE..HEAD"
-            git -C change diff "$BASE...HEAD"
+            # Attributes from the base: with its own the change could mark its files as binary and hide their lines.
+            git -C change --attr-source="$BASE" diff "$BASE...HEAD"
           } >change.diff
       - run: npm install --global @anthropic-ai/claude-code@2.1.358 # zizmor: ignore[adhoc-packages] one package, fixed version
       - name: read the change
