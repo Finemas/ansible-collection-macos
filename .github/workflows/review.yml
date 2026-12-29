@@ -1,0 +1,86 @@
+---
+# An agent that did not write the change reads it. By itself only the merge requests of the owner. One from anybody else
+# after the owner starts it: Actions → review → Run workflow, with its number.
+# This file is always taken from main, so a merge request cannot rewrite its own reviewer.
+name: review
+on: # zizmor: ignore[dangerous-triggers] nothing from the change is started, it is only read
+  pull_request_target:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Number of the merge request
+        required: true
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash # stops when any part of a pipe fails
+concurrency:
+  group: review-${{ github.event.pull_request.number || inputs.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: review # holds the token; GitHub gives it only to main
+      deployment: false
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: find the merge request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number || inputs.number }}
+        run: |
+          [[ "$NUMBER" =~ ^[0-9]+$ ]] || { echo "Not a number: $NUMBER"; exit 1; }
+          gh api "repos/$GH_REPO/pulls/$NUMBER" >"$RUNNER_TEMP/request.json"
+          jq -r '"number=\(.number)", "commit=\(.head.sha)", "base=\(.base.sha)"' "$RUNNER_TEMP/request.json" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: main
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.request.outputs.commit }}
+          path: change
+          persist-credentials: false
+          fetch-depth: 0
+      - name: put the change together
+        env:
+          BASE: ${{ steps.request.outputs.base }}
+        run: |
+          {
+            jq -r '"Author: \(.user.login)\nTitle: \(.title)\n\nDescription:\n\(.body // "")\n\nCommits:"' "$RUNNER_TEMP/request.json"
+            git -C change log --no-merges --format='- %B' "$BASE..HEAD"
+            git -C change diff "$BASE...HEAD"
+          } >change.diff
+      - run: npm install --global @anthropic-ai/claude-code@2.1.358 # zizmor: ignore[adhoc-packages] one package, fixed version
+      - name: read the change
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          PROMPT: >-
+            Review a merge request that you did not write, by the rules in main/REVIEW.md. The file change.diff holds its author, title,
+            description, commit messages and the change, the folder `change` holds all files after it, the folder `main` all files now.
+            `verdict` is request_changes when something has to be repaired before the merge, otherwise approve. `text` is the review.
+        run: |
+          claude -p "$PROMPT" --safe-mode --setting-sources user --model sonnet --tools "Read,Grep,Glob" --disallowedTools "Read(//proc/**)" \
+            --output-format json --json-schema '{"type": "object", "required": ["verdict", "text"], "additionalProperties": false,
+              "properties": {"verdict": {"type": "string", "enum": ["approve", "request_changes"]}, "text": {"type": "string"}}}' \
+            </dev/null >"$RUNNER_TEMP/claude.json" || { cat "$RUNNER_TEMP/claude.json"; exit 1; }
+          jq 'if .is_error == false then .structured_output else {} end' "$RUNNER_TEMP/claude.json" >"$RUNNER_TEMP/answer.json"
+      - name: answer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ steps.request.outputs.number }}
+          COMMIT: ${{ steps.request.outputs.commit }}
+        run: main/.github/answer.sh "$RUNNER_TEMP/answer.json" "$NUMBER" "$COMMIT"

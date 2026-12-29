@@ -25,6 +25,7 @@ ansible-galaxy collection install -r requirements.yml
 | Role | Purpose | Status |
 |------|---------|--------|
 | `homebrew` | Install Homebrew, taps, formulae, casks and Mac App Store apps | ready |
+| `users` | Create accounts, set their admin rights and SSH keys, delete the listed ones | ready |
 | `defaults` | Apply macOS `defaults` settings | planned |
 | `dotfiles` | Link dotfiles into the home directory | planned |
 | `pull` | Run `ansible-pull` periodically via launchd | planned |
@@ -36,6 +37,20 @@ tests/run.sh <role> [scenario] [--inventory localhost|vm]
 ```
 
 Runs `tests/integration/<role>/<scenario>/converge.yml` twice (the second run must report `changed=0`), then `verify.yml`. `tests/vm.sh up|down` manages a disposable [Tart](https://tart.run) macOS VM for the `vm` inventory.
+
+## Contributing
+
+Issues and merge requests are welcome.
+
+```mermaid
+flowchart LR
+  A["Merge request"] --> B["GitHub tries the roles<br/>on a clean Mac and looks<br/>for passwords and holes"]
+  B --> C["The owner starts<br/>the review by an agent<br/>and decides"]
+  C --> D["Merge"]
+  C -. "something to repair" .-> A
+```
+
+What a change has to keep is in [REVIEW.md](REVIEW.md), how to describe it in [AGENTS.md](AGENTS.md). The agent only reads the change and starts nothing from it; its answer is advice. A new role or option needs a scenario in `tests/integration`.
 
 ## Credits
 
