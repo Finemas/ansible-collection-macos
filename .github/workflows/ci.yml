@@ -6,6 +6,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -16,25 +19,46 @@ jobs:
       run:
         working-directory: ansible_collections/finemas/macos
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ansible_collections/finemas/macos
-      - uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install tooling
-        run: pip install "ansible-core~=2.21.0" ansible-lint yamllint
+        run: pip install "ansible-core~=2.21.0" ansible-lint==26.11.1 yamllint==1.38.0
       - name: Install dependencies
         run: ansible-galaxy collection install community.general
       - run: yamllint .
       - run: ansible-lint
       - run: ansible-galaxy collection build --force
+      - run: python tests/test_review.py
+      - run: shellcheck .github/answer.sh tests/run.sh tests/vm.sh
+
+  security: # passwords and keys in the whole history, holes in these workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --verbose .
+      - run: pipx run --spec zizmor==1.33.1 zizmor --offline .github/workflows
 
   harness:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install ansible-core
@@ -54,7 +78,9 @@ jobs:
     outputs:
       matrix: ${{ steps.find.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: find
         run: |
           matrix="$(find tests/integration -mindepth 2 -maxdepth 2 -type d \
@@ -73,12 +99,17 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scenarios.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install tooling
         run: pip install "ansible-core~=2.21.0"
       - name: Install dependencies
         run: ansible-galaxy collection install community.general
-      - run: tests/run.sh ${{ matrix.role }} ${{ matrix.scenario }} --inventory localhost
+      - run: tests/run.sh "$ROLE" "$SCENARIO" --inventory localhost
+        env: # names of folders in a merge request, so never straight into the command
+          ROLE: ${{ matrix.role }}
+          SCENARIO: ${{ matrix.scenario }}
