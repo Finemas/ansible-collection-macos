@@ -318,7 +318,7 @@
 # An entry in the access list opens a home whatever its mode says.
 - name: Look up access lists of the homes
   ansible.builtin.command:
-    argv: [ls, -lde, "{{ item.item.stdout.split(':', 1)[1] | trim }}"]
+    argv: [ls, -ldeH, "{{ item.item.stdout.split(':', 1)[1] | trim }}"]
   loop: "{{ users_homes_found.results | selectattr('stat.exists') | list }}"
   loop_control:
     label: "{{ item.item.item.name }}"

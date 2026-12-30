@@ -180,9 +180,10 @@ class InUse(unittest.TestCase):
         at = place("it is logged in or something runs under it")
         self.assertLess(place("pgrep"), at)
         self.assertLess(at, place("Remove the GeneratedUID"))
-        for code, stops in ((0, True), (1, False), (2, True), (3, True)):  # 2 and 3: pgrep could not find out
-            with self.subTest(code=code):
-                self.assertEqual(value("{{ " + DELETE[at]["when"] + " }}", users_running={"rc": code}), stops)
+        self.assertEqual(DELETE[place("pgrep")]["loop"], ["-U", "-u"])  # who started it, and whose rights it has now
+        for codes, stops in (((1, 1), False), ((0, 1), True), ((1, 0), True), ((1, 2), True), ((3, 3), True)):  # 2 and 3: pgrep could not find out
+            with self.subTest(codes=codes):
+                self.assertEqual(value("{{ " + DELETE[at]["when"] + " }}", users_running={"results": [{"rc": code} for code in codes]}), stops)
 
 
 class Home(unittest.TestCase):
@@ -291,6 +292,8 @@ class Hidden(unittest.TestCase):
 class Homes(unittest.TestCase):
     def test_an_access_list_that_lets_somebody_in(self):
         """It opens the home whatever the mode says. What macOS puts there itself only forbids."""
+        [argv] = [task["ansible.builtin.command"]["argv"] for task in MAIN if task.get("register") == "users_homes_access"]
+        self.assertEqual(argv[:2], ["ls", "-ldeH"])  # H: of the folder, when the home is only a link to it
         own = "drwx------+ 5 bob  staff  160 Dec 30 18:00 /Users/bob\n"
         for entries, opened in (("", False), (" 0: group:everyone deny delete\n", False), (" 0: group:everyone deny delete\n 1: user:alice allow list,search\n", True),
                                 (" 0: user:alice inherited allow list\n", True)):

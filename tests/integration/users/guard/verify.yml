@@ -37,7 +37,7 @@
           alias-declared: "keeper-alias: it is another name of keeper"
           admin-text: Refusing to remove admin from guarded account keeper
           only-root: name the administrator in users_guard_accounts
-          in-use: "keeper: it is logged in or something runs under it .pgrep exit code 0"
+          in-use: "keeper: it is logged in or something runs under it .pgrep exit codes 0"
           password: "^(?!.*Test)The password of frank cannot be used"
           old-home: "Refusing to create harry: /Users/harry exists"
 
