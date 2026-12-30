@@ -33,6 +33,10 @@
           other-case: Refusing to delete guarded account keeper
           alias-absent: "keeper-alias: it is the guarded account keeper"
           alias-admin: Refusing to remove admin from guarded account keeper
+          alias-unguarded: "keeper-alias: it is another name of keeper"
+          alias-declared: "keeper-alias: it is another name of keeper"
+          admin-text: Refusing to remove admin from guarded account keeper
+          only-root: name the administrator in users_guard_accounts
 
     - name: Check connection user admin membership
       ansible.builtin.command: dseditgroup -o checkmember -m {{ conn.stdout }} admin

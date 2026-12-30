@@ -14,7 +14,7 @@ argument_specs:
           name:
             type: str
             required: true
-            description: Short account name.
+            description: Short account name, the main one. An alias is refused.
           admin:
             type: bool
             default: false

@@ -21,6 +21,7 @@
 - name: Set deletion facts
   ansible.builtin.set_fact:
     users_record_names: "{{ users_record.stdout | regex_findall('(?m)^RecordName:(.*(?:\\n .*)*)') | first | default('') | lower | split }}"
+    users_main_name: "{{ users_record.stdout | regex_findall('(?m)^RecordName:\\s+(\\S+)') | first | default('') }}"
     users_uid: "{{ users_record.stdout | regex_findall('(?m)^UniqueID: (\\S+)') | first | default('') }}"
     users_guid: "{{ users_record.stdout | regex_findall('(?m)^GeneratedUID: (\\S+)') | first | default('') }}"
     users_home_path: "{{ users_record.stdout | regex_findall('(?m)^NFSHomeDirectory:[ \\t]*(?:\\n[ \\t]*)?(.*)$') | first | default('') }}"
@@ -35,6 +36,12 @@
   ansible.builtin.fail:
     msg: "Refusing to delete {{ users_name }}: it is the guarded account {{ users_record_names | first }}"
   when: users_record_names | intersect(users_guarded) | length > 0
+
+# Groups hold the account by its main name, so an alias would leave it in them.
+- name: Refuse an account that is not written by its main name
+  ansible.builtin.fail:
+    msg: "Refusing to delete {{ users_name }}: it is another name of {{ users_main_name }}, write that one"
+  when: users_name != users_main_name
 
 # A group holds an account by its name, by its GeneratedUID, or by both.
 - name: List groups of the account to delete

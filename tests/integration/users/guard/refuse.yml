@@ -20,6 +20,7 @@
       ansible.builtin.include_role:
         name: finemas.macos.users
       vars:
+        users_connection_user: "{{ case.value.user | default(users_conn.stdout) }}"
         users_accounts: "{{ case.value.accounts | default([]) }}"
         users_absent: "{{ case.value.absent | default([]) }}"
         users_guard_accounts: "{{ case.value.guard | default([]) }}"

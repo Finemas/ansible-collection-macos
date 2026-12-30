@@ -86,6 +86,15 @@ class Guards(unittest.TestCase):
                 found = value(task["vars"]["users_demoted"], users_lookup={"results": results}, users_nonadmin_names=[name])
                 self.assertEqual(value("{{ " + task["when"] + " }}", users_demoted=found, users_guarded=["admin"]), stops)
 
+    def test_an_account_has_to_be_written_by_its_main_name(self):
+        task = MAIN[place("is another name of", MAIN)]
+        self.assertLess(place("is another name of", MAIN), place("dseditgroup -o edit", MAIN))
+        for name, answer, stops in (("bob", "RecordName: bob bobby", False), ("bobby", "RecordName: bob bobby", True), ("Bob", "RecordName:\n bob\n Old Bob", True), ("new", None, False)):
+            with self.subTest(name=name, answer=answer):
+                results = [{"item": {"name": name}, "rc": 0 if answer else 56, "stdout": f"{answer}\nUniqueID: 501" if answer else ""}]
+                names = {key: value(task["vars"][key], users_lookup={"results": results}) for key in ("users_names_written", "users_names_main")}
+                self.assertEqual(value("{{ " + task["when"] + " }}", **names), stops)
+
     def test_root_has_to_name_the_administrator(self):
         for guarded, demoted, absent, stops in ((["root"], ["ci"], [], True), (["root"], [], ["bob"], True), (["root"], [], [], False), (["admin", "root"], ["ci"], ["bob"], False), (["admin"], ["ci"], [], False)):
             with self.subTest(guarded=guarded, demoted=demoted, absent=absent):
@@ -109,6 +118,12 @@ class Records(unittest.TestCase):
         for uid, stops in (("0", True), ("-2", True), ("1", True), ("", True), ("499", True), ("500", False), ("501", False)):
             with self.subTest(uid=uid):
                 self.assertEqual(self.stops("belongs to the system", users_uid=uid, users_uid_min="500"), stops)
+
+    def test_an_account_has_to_be_written_by_its_main_name(self):
+        for name, stops in (("bob", False), ("bobby", True), ("BOB", True)):
+            with self.subTest(name=name):
+                found = fact("users_main_name", users_record={"stdout": "GeneratedUID: AAAA\nRecordName: bob bobby\nUniqueID: 501"})
+                self.assertEqual(self.stops("is another name of", users_name=name, users_main_name=found), stops)
 
     def test_a_guarded_account_under_another_name(self):
         for names, stops in (("RecordName: admin com.apple.idms.appleid.prd.1", True), ("RecordName:\n admin\n Old Admin", True), ("RecordName: bob admin2", False)):

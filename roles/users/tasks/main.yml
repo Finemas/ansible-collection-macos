@@ -112,6 +112,19 @@
       | regex_findall('(?m)^RecordName:(.*(?:\n .*)*)') | join(' ') | lower | split }}
   when: users_demoted | intersect(users_guarded) | length > 0
 
+# macOS finds an account by an alias and in any case, but groups hold it by its main name.
+- name: Refuse an account that is not written by its main name
+  ansible.builtin.fail:
+    msg: >-
+      Refusing {{ users_names_written | difference(users_names_main) | first }}: it is another name of
+      {{ users_names_main | difference(users_names_written) | first }}, write that one
+  vars:
+    users_names_written: "{{ users_lookup.results | selectattr('rc', 'eq', 0) | map(attribute='item.name') | list }}"
+    users_names_main: >-
+      {{ users_lookup.results | selectattr('rc', 'eq', 0) | map(attribute='stdout')
+      | map('regex_replace', '(?s)\A.*?RecordName:\s+(\S+).*\Z', '\1') | list }}
+  when: users_names_written | difference(users_names_main) | length > 0
+
 - name: Collect missing accounts
   ansible.builtin.set_fact:
     users_missing: "{{ users_lookup.results | selectattr('rc', 'ne', 0) | map(attribute='item') | list }}"
