@@ -94,7 +94,10 @@
       and users_home_stat.stat.exists
       and users_home_stat.stat.isdir
       and not users_home_stat.stat.islnk
-      and users_home_stat.stat.uid | string == users_uid) | bool }}
+      and users_home_stat.stat.uid | string == users_uid
+      and users_mounts.stdout is not search(users_home_is_a_disk, ignorecase=true)) | bool }}
+  vars:
+    users_home_is_a_disk: " on (/System/Volumes/Data)?/Users/{{ users_name | regex_escape }} [(]"
 
 - name: Decide whether the home may be removed
   ansible.builtin.set_fact:

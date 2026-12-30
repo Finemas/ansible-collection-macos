@@ -45,6 +45,23 @@
       changed_when: false
       when: users_erin.rc != 0
 
+    - name: Look up fixture account faye
+      ansible.builtin.command: dscl . -read /Users/faye UniqueID
+      register: users_faye
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Create fixture account faye with a home of somebody else
+      ansible.builtin.user:
+        name: faye
+        home: /var/empty
+        create_home: false
+        password: Test-Pass-1
+      no_log: true
+      changed_when: false
+      when: users_faye.rc != 0
+
     - name: Apply role
       ansible.builtin.include_role:
         name: finemas.macos.users
@@ -61,6 +78,7 @@
           - name: dora
             private_home: false
           - name: erin
+          - name: faye
         users_ignore: "{{ users_recorded.stdout_lines }}"
 
     - name: Stop watching

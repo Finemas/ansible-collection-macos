@@ -8,10 +8,14 @@ import unittest
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-JOBS = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+CI = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+JOBS = CI["jobs"]
 
 
 class Scenarios(unittest.TestCase):
+    def test_a_new_push_stops_the_older_tests_of_the_same_merge_request_only(self):
+        self.assertEqual(CI["concurrency"], {"group": "ci-${{ github.event.pull_request.number || github.sha }}", "cancel-in-progress": True})
+
     def matrix(self, folder):
         """What the job `scenarios` hands over for the scenarios in this folder."""
         step = next(step for step in JOBS["scenarios"]["steps"] if step.get("id") == "find")
