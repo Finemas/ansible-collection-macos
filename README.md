@@ -40,7 +40,7 @@ users_passwords: # only for accounts that do not exist yet
   builder: "{{ vault_builder_password }}"
 ```
 
-Each account has its own password and a home nobody else can look into. The password never shows up in the log or among the arguments of a command. An account that already has a password keeps it, but its home is closed too; `private_home: false` leaves the home as it is, for example when it shares `~/Public`. A home kept after its account is deleted goes to `root`, because macOS can give the number of the account to the next one.
+Each account has its own password and a home nobody else can look into. The password never shows up in the log or among the arguments of a command. An account that already has a password keeps it, but its home is closed too; `private_home: false` leaves the home as it is, for example when it shares `~/Public`. When an account is deleted and its home stays, `/Users/<name>` goes to `root`, because macOS can give the number of the account to the next one. A home in another place is left as it is, close it yourself.
 
 A password with a quote, a backslash, a tab or a new line is refused before anything is created. An account made by the role cannot unlock a disk encrypted with FileVault: after a restart, somebody who can has to do it first.
 
