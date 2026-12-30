@@ -30,6 +30,20 @@ ansible-galaxy collection install -r requirements.yml
 | `dotfiles` | Link dotfiles into the home directory | planned |
 | `pull` | Run `ansible-pull` periodically via launchd | planned |
 
+### Accounts
+
+```yaml
+users_accounts:
+  - name: builder
+    hidden: true
+users_passwords: # only for accounts that do not exist yet
+  builder: "{{ vault_builder_password }}"
+```
+
+Each account has its own password and a home nobody else can look into. The password never shows up in the log or among the arguments of a command. An account that already has a password keeps it, but its home is closed too; `private_home: false` leaves the home as it is, for example when it shares `~/Public`.
+
+A password with a quote, a backslash, a tab or a new line is refused before anything is created. An account made by the role cannot unlock a disk encrypted with FileVault: after a restart, somebody who can has to do it first.
+
 ## Testing
 
 ```sh

@@ -29,6 +29,36 @@
       register: keys_stat
       changed_when: false
 
+    - name: Try who opens which account
+      ansible.builtin.command:
+        argv: [dscl, ., -authonly, "{{ item.name }}", "{{ item.password }}"]
+      loop:
+        - {name: alice, password: "Own-Pass one $HOME 100% -two #three; *"}
+        - {name: dora, password: Own-Pass-dora}
+        - {name: erin, password: Own-Pass-erin}
+        - {name: dora, password: "Own-Pass one $HOME 100% -two #three; *"}
+      register: opened
+      changed_when: false
+      failed_when: false
+
+    - name: Let dora look into the home of alice
+      ansible.builtin.command: ls /Users/alice
+      become: true
+      become_user: dora
+      register: peek
+      changed_when: false
+      failed_when: false
+
+    - name: Look up modes of the homes
+      ansible.builtin.command: stat -f '%Lp' /Users/alice /Users/dora
+      register: homes
+      changed_when: false
+
+    - name: Read passwords seen among the arguments
+      ansible.builtin.command: cat /var/tmp/finemas-users-seen
+      register: seen
+      changed_when: false
+
     - name: Assert account state
       ansible.builtin.assert:
         that:
@@ -36,6 +66,14 @@
           - member.stdout is match('^no ')
           - keys.stdout == 'ssh-ed25519 AAAATEST alice@test'
           - keys_stat.stdout == 'alice 600'
+          - opened.results[0].rc == 0
+          - opened.results[1].rc == 0
+          - opened.results[2].rc == 0
+          - opened.results[3].rc != 0
+          - peek.rc != 0
+          - homes.stdout_lines[0] == '700'
+          - homes.stdout_lines[1] != '700'
+          - seen.stdout == ''
         quiet: true
 
     # R11: on a converged host --check --diff must neither fail nor report changes.

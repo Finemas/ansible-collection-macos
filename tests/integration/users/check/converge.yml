@@ -31,6 +31,18 @@
       changed_when: false
       when: users_drifter_member.stdout is not match('^yes ')
 
+    - name: Look up fixture account newcomer
+      ansible.builtin.command: dscl . -read /Users/newcomer UniqueID
+      register: users_newcomer
+      changed_when: false
+      failed_when: false
+
+    - name: Create fixture account newcomer without a password
+      ansible.builtin.user:
+        name: newcomer
+      changed_when: false
+      when: users_newcomer.rc != 0
+
     - name: Look up fixture account leaver
       ansible.builtin.command: dscl . -read /Users/leaver UniqueID
       register: users_leaver

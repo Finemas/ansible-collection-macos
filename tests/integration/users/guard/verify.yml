@@ -37,6 +37,8 @@
           alias-declared: "keeper-alias: it is another name of keeper"
           admin-text: Refusing to remove admin from guarded account keeper
           only-root: name the administrator in users_guard_accounts
+          password: "^(?!.*Test)The password of frank cannot be used"
+          old-home: "Refusing to create harry: /Users/harry exists"
 
     - name: Check connection user admin membership
       ansible.builtin.command: dseditgroup -o checkmember -m {{ conn.stdout }} admin
@@ -52,6 +54,13 @@
         - ls -d /Users/keeper
         - dscl . -read /Users/daemon UniqueID
       changed_when: false
+
+    - name: Look up frank and harry, who must not exist
+      ansible.builtin.command: dscl . -read /Users/{{ item }} UniqueID
+      register: never
+      changed_when: false
+      failed_when: never.rc == 0
+      loop: [frank, harry]
 
     - name: Assert refusals and unchanged membership
       ansible.builtin.assert:

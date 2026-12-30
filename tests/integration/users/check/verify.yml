@@ -25,6 +25,11 @@
       changed_when: false
       failed_when: false
 
+    - name: Read newcomer Password
+      ansible.builtin.command: dscl . -read /Users/newcomer Password
+      register: password
+      changed_when: false
+
     - name: Look up leaver
       ansible.builtin.command: dscl . -read /Users/leaver UniqueID
       changed_when: false
@@ -32,7 +37,9 @@
     - name: Assert drift is reported and nothing was mutated
       ansible.builtin.assert:
         that:
-          - check_run.stdout is search('changed=([3-9]|[1-9][0-9]) +unreachable=0 +failed=0')
+          # Password, admin rights, hidden flag, closed home and the deletion.
+          - check_run.stdout is search('changed=5 +unreachable=0 +failed=0')
           - hidden.stdout.split()[-1] == '1'
           - member.stdout is match('^yes ')
+          - password.stdout.split() == ['Password:', '*']
         quiet: true

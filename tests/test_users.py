@@ -203,5 +203,51 @@ class Home(unittest.TestCase):
                 self.assertTrue(self.removable(f"/dev/disk9s1 on {path} (apfs, local)\n"))
 
 
+class Passwords(unittest.TestCase):
+    """dscl splits its input into words in its own way: a quote always ends a word and a backslash is never kept."""
+
+    def refused(self, password):
+        at, task = next((i, task) for i, task in enumerate(MAIN) if "cannot be used" in str(task.get("ansible.builtin.fail")))
+        self.assertLess(at, next(i for i, task in enumerate(MAIN) if "ansible.builtin.user" in task))
+        names = value(task["vars"]["users_passwords_refused"], users_passwords_pattern=task["vars"]["users_passwords_pattern"], users_passwords={"fine": "Own-Pass", "bob": password})
+        self.assertIn(names, ([], ["bob"]))
+        return names == ["bob"]
+
+    def test_refuses_what_would_end_up_as_another_password(self):
+        for password in ("", "it's", 'say"x', "a\\b", "ends\\", "two\nlines", "ends\n", "tab\there", "\x00", "\x7f", 1234, True, None):
+            with self.subTest(password=password):
+                self.assertTrue(self.refused(password))
+
+    def test_the_rest_goes_to_dscl_as_one_word(self):
+        send = next(task for task in MAIN if "passwd /Users/" in str(task.get("ansible.builtin.command")))
+        for password in ("Own-Pass", "with spaces", "-dash", "$HOME", "100% #1; *", "{ [ ( ` ~", "p\u0159\u00edli\u0161"):
+            with self.subTest(password=password):
+                self.assertFalse(self.refused(password))
+                line = value(send["ansible.builtin.command"]["stdin"], item={"name": "bob"}, users_passwords={"bob": password})
+                self.assertEqual(line, f'passwd /Users/bob "{password}"')
+
+
+    def test_who_has_none(self):
+        for output, none in (("Password: *", True), ("", True), ("Password: ********", False), ("Password: x", False)):
+            with self.subTest(output=output):
+                found = fact("users_without_password", MAIN, users_password_set={"results": [{"item": {"name": "bob"}, "stdout": output}]})
+                self.assertEqual(found, [{"name": "bob"}] if none else [])
+
+
+class Homes(unittest.TestCase):
+    def test_an_account_is_not_created_over_an_old_home(self):
+        stop = MAIN[place("exists, move it away first", MAIN)]
+        self.assertLess(place("exists, move it away first", MAIN), next(i for i, task in enumerate(MAIN) if "ansible.builtin.user" in task))
+        for exists in (True, False):
+            with self.subTest(exists=exists):
+                found = value(stop["vars"]["users_over_home"], users_old_homes={"results": [{"item": {"name": "bob"}, "stat": {"exists": exists}}]})
+                self.assertEqual(value("{{ " + stop["when"] + " }}", users_over_home=found), exists)
+
+    def test_a_home_that_does_not_exist_is_left_alone(self):
+        close = next(task for task in MAIN if task["name"] == "Close homes")
+        there, gone = ({"item": {"item": {"name": name}}, "stat": {"exists": exists}} for name, exists in (("here", True), ("gone", False)))
+        self.assertEqual([home["item"]["item"]["name"] for home in value(close["loop"], users_homes_found={"results": [there, gone]})], ["here"])
+
+
 if __name__ == "__main__":
     unittest.main()

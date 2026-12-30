@@ -33,7 +33,8 @@
           ansible.builtin.include_role:
             name: finemas.macos.users
           vars:
-            users_initial_password: Test-Pass-1
+            users_passwords:
+              carol: Test-Pass-1
             users_accounts:
               - name: carol
             users_ignore: "{{ users_recorded.stdout_lines | difference(['stray']) }}"

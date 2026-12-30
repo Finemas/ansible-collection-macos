@@ -1,5 +1,6 @@
 ---
 users_accounts: []
+users_passwords: {}
 users_absent: []
 users_ignore: []
 users_uid_min: 500

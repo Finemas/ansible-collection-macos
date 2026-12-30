@@ -6,4 +6,5 @@
 - Collection scaffold, integration test harness (`tests/run.sh`, `tests/vm.sh`) and CI.
 - Role `homebrew`.
 - Role `users`. Deleting an account works also where `sysadminctl -deleteUser -keepHome` does not exist, takes the account out of its groups and refuses one that can unlock FileVault. With `users_absent_keep_home: false` the home is removed only when it is `/Users/<name>`, belongs to the account and has no disk mounted in it. When the role runs as root (pull mode), it deletes no account and removes no admin rights, also of an account without `admin: true`, until `users_guard_accounts` names the administrator.
+- Accounts made by the role `users` have their own passwords: `users_passwords` (by name) replaces `users_initial_password`. Homes are closed to other accounts, also of accounts that exist already; `private_home: false` leaves one as it is. An account is not created over a home that is already there.
 - Rules for code review (`REVIEW.md`), a reviewing agent and a check for passwords in CI.

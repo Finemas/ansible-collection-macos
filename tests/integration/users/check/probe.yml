@@ -18,9 +18,12 @@
       ansible.builtin.include_role:
         name: finemas.macos.users
       vars:
+        users_passwords:
+          newcomer: Test-Pass-1
         users_accounts:
           - name: drifter
             admin: false
             hidden: false
+          - name: newcomer
         users_absent: [leaver]
         users_ignore: "{{ users_recorded.stdout_lines }}"
