@@ -133,15 +133,26 @@
       changed_when: false
       when: users_keeper.rc != 0
 
-    # One that can unlock the disk, one that perhaps can, one without a name and one of the system.
-    - name: Try to delete accounts that have to stay
+    - name: Give keeper another name
+      ansible.builtin.command: dscl . -append /Users/keeper RecordName keeper-alias
+      changed_when: false
+      when: users_keeper.rc != 0
+
+    # The verify playbook reads the messages in this order.
+    - name: Try to take accounts and rights that have to stay
       ansible.builtin.include_tasks: refuse.yml
       vars:
+        no_token: echo No cryptographic users for disk1
         cases:
-          unlocks: {absent: keeper, diskutil: dscl . -read /Users/keeper GeneratedUID}
-          unknown: {absent: keeper, diskutil: exit 1}
-          nameless: {absent: "", diskutil: "true"}
-          system: {absent: daemon, diskutil: "true"}
+          unlocks: {absent: [keeper], diskutil: echo Cryptographic users for disk1; dscl . -read /Users/keeper GeneratedUID}
+          unknown: {absent: [keeper], diskutil: exit 1}
+          silent: {absent: [keeper], diskutil: "true"}
+          nameless: {absent: [""], diskutil: "{{ no_token }}"}
+          system: {absent: [daemon], diskutil: "{{ no_token }}"}
+          twice: {absent: [Keeper], accounts: [{name: keeper}], diskutil: "{{ no_token }}"}
+          other-case: {absent: [KEEPER], guard: [keeper], diskutil: "{{ no_token }}"}
+          alias-absent: {absent: [keeper-alias], guard: [keeper], diskutil: "{{ no_token }}"}
+          alias-admin: {accounts: [{name: keeper-alias}], guard: [keeper], diskutil: "{{ no_token }}"}
       loop: "{{ cases | dict2items }}"
       loop_control:
         loop_var: case

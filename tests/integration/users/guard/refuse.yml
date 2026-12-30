@@ -12,7 +12,7 @@
     dest: /var/tmp/finemas-users-{{ case.key }}/diskutil
     mode: "0755"
 
-- name: Try to delete the account
+- name: Try what has to be refused
   environment:
     PATH: /var/tmp/finemas-users-{{ case.key }}:/usr/bin:/bin:/usr/sbin:/sbin
   block:
@@ -20,13 +20,15 @@
       ansible.builtin.include_role:
         name: finemas.macos.users
       vars:
-        users_absent: ["{{ case.value.absent }}"]
+        users_accounts: "{{ case.value.accounts | default([]) }}"
+        users_absent: "{{ case.value.absent | default([]) }}"
+        users_guard_accounts: "{{ case.value.guard | default([]) }}"
         users_absent_keep_home: false
-        users_ignore: "{{ users_recorded.stdout_lines }}"
+        users_ignore: "{{ users_recorded.stdout_lines + ['keeper'] }}"
 
-    - name: Fail if deletion was accepted
+    - name: Fail if it was accepted
       ansible.builtin.fail:
-        msg: "Role accepted deleting '{{ case.value.absent }}'"
+        msg: "Role accepted {{ case.key }}"
   rescue:
     - name: Store failure message
       ansible.builtin.copy:

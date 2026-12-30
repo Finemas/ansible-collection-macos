@@ -16,7 +16,7 @@
 - name: Refuse when the SecureToken check is impossible
   ansible.builtin.fail:
     msg: "Refusing to delete {{ users_name }}: cannot list APFS cryptographic users (diskutil exit code {{ users_crypto.rc }})"
-  when: users_crypto.rc != 0
+  when: users_crypto.rc != 0 or users_crypto.stdout is not search('cryptographic user', ignorecase=true)
 
 - name: Set deletion facts
   ansible.builtin.set_fact:
@@ -28,13 +28,13 @@
 - name: Refuse accounts of the system
   ansible.builtin.fail:
     msg: "Refusing to delete {{ users_name }}: it belongs to the system (UID '{{ users_uid }}', users_uid_min is {{ users_uid_min }})"
-  when: users_uid | int < users_uid_min
+  when: users_uid | int < users_uid_min | int
 
 # The record knows all names of the account, in the case macOS keeps them.
 - name: Refuse a guarded account written in another way
   ansible.builtin.fail:
     msg: "Refusing to delete {{ users_name }}: it is the guarded account {{ users_record_names | first }}"
-  when: users_record_names | intersect(users_guarded | map('lower')) | length > 0
+  when: users_record_names | intersect(users_guarded) | length > 0
 
 # A group holds an account by its name, by its GeneratedUID, or by both.
 - name: List groups of the account to delete
@@ -88,6 +88,7 @@
       and users_home_stat.stat.isdir
       and not users_home_stat.stat.islnk
       and users_home_stat.stat.uid | string == users_uid
+      and ' on / (' in users_mounts.stdout
       and users_mounts.stdout is not search(users_mounted_in_home, ignorecase=true)) | bool }}
   vars:
     users_mounted_in_home: " on (/System/Volumes/Data)?/Users/{{ users_name | regex_escape }}(/.*)? [(]"
@@ -99,7 +100,7 @@
       not a real directory at /Users/{{ users_name }} owned by the account,
       or a disk is mounted in it
   when: >-
-    not users_absent_keep_home and not users_home_removable and users_home_path | length > 0
+    not users_absent_keep_home | bool and not users_home_removable and users_home_path | length > 0
     and (users_home_path != '/Users/' ~ users_name or users_home_stat.stat.exists)
 
 # dscl -delete leaves group memberships behind; a later account with the same name would inherit them.
@@ -116,11 +117,17 @@
   changed_when: true
 
 # Before the record, so a failed removal leaves the record and the next run retries.
+- name: Unlock locked files in the home directory
+  ansible.builtin.command: chflags -R nouchg /Users/{{ users_name }}
+  changed_when: true
+  failed_when: false
+  when: not users_absent_keep_home | bool and users_home_removable
+
 - name: Remove the home directory
   ansible.builtin.file:
     path: "/Users/{{ users_name }}"
     state: absent
-  when: not users_absent_keep_home and users_home_removable
+  when: not users_absent_keep_home | bool and users_home_removable
 
 - name: Delete the account record
   ansible.builtin.command: dscl . -delete /Users/{{ users_name }}

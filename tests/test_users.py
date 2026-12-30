@@ -19,12 +19,12 @@ def value(text, **var):
     return Templar(loader=DataLoader(), variables=var).template(trust_as_template(text))
 
 
-def fact(name, **var):
-    return value(next(task["ansible.builtin.set_fact"][name] for task in DELETE if name in task.get("ansible.builtin.set_fact", {})), **var)
+def fact(name, tasks=DELETE, **var):
+    return value(next(task["ansible.builtin.set_fact"][name] for task in tasks if name in task.get("ansible.builtin.set_fact", {})), **var)
 
 
-def place(text):
-    return next(i for i, task in enumerate(DELETE) if text in str(task))
+def place(text, tasks=DELETE):
+    return next(i for i, task in enumerate(tasks) if text in str(task))
 
 
 class Names(unittest.TestCase):
@@ -44,9 +44,52 @@ class Names(unittest.TestCase):
                 self.assertTrue(self.refused(absent=["bob", name]))
                 self.assertTrue(self.refused(accounts=["bob", name]))
 
+    def test_refuses_the_same_account_twice(self):
+        task = MAIN[1]
+        self.assertIn("twice", task["ansible.builtin.fail"]["msg"])
+        for absent, accounts, stops in ((["bob"], ["ci"], False), (["bob"], ["Bob"], True), (["bob", "bob"], [], True), ([], [], False)):
+            with self.subTest(absent=absent, accounts=accounts):
+                names = value(task["vars"]["users_names_listed"], users_absent=absent, users_accounts=[{"name": name} for name in accounts])
+                self.assertEqual(value("{{ " + task["when"] + " }}", users_names_listed=names), stops)
+
     def test_takes_names(self):
         self.assertFalse(self.refused(absent=["bob", "vm-dev", "_x", "j.doe", "Alice2"], accounts=["ci"]))
         self.assertFalse(self.refused())
+
+
+class Guards(unittest.TestCase):
+    """The owner must not lose the rights of an administrator, however the list is written."""
+
+    def stops(self, text, **var):
+        return value("{{ " + str(MAIN[place(text, MAIN)]["when"]) + " }}", **var)
+
+    def test_who_would_lose_admin(self):
+        for admin, loses in ((False, True), ("false", True), ("no", True), (None, True), (True, False), ("true", False), ("yes", False)):
+            with self.subTest(admin=admin):
+                found = fact("users_nonadmin_names", MAIN, users_accounts=[{"name": "ci"}, {"name": "Admin", "admin": admin}])
+                self.assertEqual(found, ["ci", "Admin"] if loses else ["ci"])
+
+    def test_the_case_of_the_name_does_not_matter(self):
+        guarded = fact("users_guarded", MAIN, users_guard_accounts=["Jan", ""], users_connection_user="Admin")
+        self.assertEqual(guarded, ["jan", "admin"])
+        for text in ("Refusing to remove admin from the connection user", "Refusing to remove admin from guarded account"):
+            self.assertTrue(self.stops(text, users_connection_user="Admin", users_guarded=guarded, users_nonadmin_names=["aDmin"]))
+        for text in ("Refusing to delete the connection user", "Refusing to delete guarded account"):
+            self.assertTrue(self.stops(text, users_connection_user="Admin", users_guarded=guarded, users_absent=["aDmin"]))
+
+    def test_an_alias(self):
+        task = MAIN[place("written in another way", MAIN)]
+        self.assertLess(place("written in another way", MAIN), place("dseditgroup -o edit", MAIN))
+        for name, stops in (("boss", True), ("ci", False)):
+            with self.subTest(name=name):
+                results = [{"item": {"name": "boss"}, "stdout": "RecordName: admin boss\nUniqueID: 501"}, {"item": {"name": "ci"}, "stdout": "RecordName:\n ci\nUniqueID: 502"}]
+                found = value(task["vars"]["users_demoted"], users_lookup={"results": results}, users_nonadmin_names=[name])
+                self.assertEqual(value("{{ " + task["when"] + " }}", users_demoted=found, users_guarded=["admin"]), stops)
+
+    def test_root_has_to_name_the_administrator(self):
+        for guarded, demoted, absent, stops in ((["root"], ["ci"], [], True), (["root"], [], ["bob"], True), (["root"], [], [], False), (["admin", "root"], ["ci"], ["bob"], False), (["admin"], ["ci"], [], False)):
+            with self.subTest(guarded=guarded, demoted=demoted, absent=absent):
+                self.assertEqual(self.stops("name the administrator", users_guarded=guarded, users_nonadmin_names=demoted, users_absent=absent), stops)
 
 
 class Records(unittest.TestCase):
@@ -57,16 +100,21 @@ class Records(unittest.TestCase):
         self.assertLess(at, next(i for i, task in enumerate(DELETE) if task.get("changed_when") is True))
         return value("{{ " + DELETE[at]["when"] + " }}", **var)
 
+    def test_an_answer_of_diskutil_nobody_understands(self):
+        for rc, output, stops in ((0, "Cryptographic users for disk3s1s1 (9 found)", False), (0, "No cryptographic users for disk1s1", False), (0, "Cryptographic user for disk1s1 (1 found)", False), (0, "", True), (0, "Usage: diskutil", True), (1, "Cryptographic users for", True)):
+            with self.subTest(rc=rc, output=output):
+                self.assertEqual(self.stops("cannot list APFS", users_crypto={"rc": rc, "stdout": output}), stops)
+
     def test_an_account_of_the_system(self):
         for uid, stops in (("0", True), ("-2", True), ("1", True), ("", True), ("499", True), ("500", False), ("501", False)):
             with self.subTest(uid=uid):
-                self.assertEqual(self.stops("belongs to the system", users_uid=uid, users_uid_min=500), stops)
+                self.assertEqual(self.stops("belongs to the system", users_uid=uid, users_uid_min="500"), stops)
 
     def test_a_guarded_account_under_another_name(self):
         for names, stops in (("RecordName: admin com.apple.idms.appleid.prd.1", True), ("RecordName:\n admin\n Old Admin", True), ("RecordName: bob admin2", False)):
             with self.subTest(names=names):
                 found = fact("users_record_names", users_record={"stdout": f"GeneratedUID: AAAA\n{names}\nUniqueID: 501"})
-                self.assertEqual(self.stops("is the guarded account", users_record_names=found, users_guarded=["Admin"]), stops)
+                self.assertEqual(self.stops("is the guarded account", users_record_names=found, users_guarded=["admin"]), stops)
 
 
 class Groups(unittest.TestCase):
@@ -115,15 +163,24 @@ class Groups(unittest.TestCase):
 class Home(unittest.TestCase):
     """Removing a home goes through everything in it, also through another disk mounted there."""
 
-    def removable(self, mounts):
-        stat = {"exists": True, "isdir": True, "islnk": False, "uid": 555}
+    def removable(self, mounts, root="/dev/disk3s1 on / (apfs, local)\n", **other):
+        mounts, stat = root + mounts, {"exists": True, "isdir": True, "islnk": False, "uid": 555} | other
         pattern = value(DELETE[place("users_home_removable")]["vars"]["users_mounted_in_home"], users_name="bob")
         return fact("users_home_removable", users_mounted_in_home=pattern, users_name="bob", users_uid="555", users_home_path="/Users/bob", users_home_stat={"stat": stat}, users_mounts={"stdout": mounts})
 
     def test_a_mounted_disk_keeps_it(self):
         for path in ("/Users/bob", "/Users/bob/disk", "/Users/bob/My (old) disk", "/System/Volumes/Data/Users/bob/disk", "/users/Bob"):
             with self.subTest(path=path):
-                self.assertFalse(self.removable(f"/dev/disk3s1 on / (apfs, local)\n/dev/disk9s1 on {path} (apfs, local)\n"))
+                self.assertFalse(self.removable(f"/dev/disk9s1 on {path} (apfs, local)\n"))
+
+    def test_an_answer_of_mount_nobody_understands_keeps_it(self):
+        self.assertTrue(self.removable(""))
+        self.assertFalse(self.removable("", root=""))
+
+    def test_a_home_of_somebody_else_stays(self):
+        for other in ({"uid": 0}, {"isdir": False}, {"islnk": True}, {"exists": False}):
+            with self.subTest(other=other):
+                self.assertFalse(self.removable("", **other))
 
     def test_disks_elsewhere_do_not(self):
         for path in ("/Volumes/bob", "/Users/bobby", "/Users/alice/Users/bob"):
