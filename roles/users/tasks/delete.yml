@@ -81,7 +81,9 @@
 
 - name: Refuse an account that is in use
   ansible.builtin.fail:
-    msg: "Refusing to delete {{ users_name }}: it is logged in or something runs under it (pgrep exit code {{ users_running.rc }}, 1 would be nothing)"
+    msg: >-
+      Refusing to delete {{ users_name }}: it is logged in or something runs under it (pgrep exit code {{ users_running.rc }}, 1 would be nothing),
+      log it out or restart the Mac
   when: users_running.rc != 1
 
 # Only the account's own, real directory is removed; anything else is kept.
@@ -118,7 +120,7 @@
       and users_mounts.stdout is not search(users_home_is_a_disk, ignorecase=true)
       and users_homes_all.stdout is not search(users_home_of_others, ignorecase=true)) | bool }}
   vars:
-    users_home_of_others: "\\s(/System/Volumes/Data)?/Users/{{ users_name | regex_escape }}/"
+    users_home_of_others: "(?m)^(?!{{ users_name | regex_escape }}\\s)\\S+\\s+(/System/Volumes/Data)?/Users/{{ users_name | regex_escape }}(/|\\s*$)"
     users_home_is_a_disk: " on (/System/Volumes/Data)?/Users/{{ users_name | regex_escape }} [(]"
 
 - name: Decide whether the home may be removed

@@ -32,6 +32,11 @@
       changed_when: false
       when: not users_bob_home.stat.exists
 
+    - name: Let everybody into the home of bob by its access list
+      ansible.builtin.command: chmod +a 'group:everyone allow list,search' /Users/bob # noqa: command-instead-of-module
+      changed_when: false
+      when: not users_bob_home.stat.exists
+
     - name: Look up fixture group
       ansible.builtin.command: dscl . -read /Groups/finemastest
       register: users_group

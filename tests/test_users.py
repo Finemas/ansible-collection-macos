@@ -210,7 +210,8 @@ class Home(unittest.TestCase):
                 self.assertEqual(value("{{ " + DELETE[at]["when"] + " }}", users_absent_keep_home=keep, users_home_own=self.own, users_home_removable=removable), closes)
 
     def test_somebody_else_lives_in_it(self):
-        for homes, stays in (("alice  /Users/bob/alice", True), ("alice  /users/Bob/alice", True), ("alice  /Users/bobby/alice", False), ("alice  /Users/alice/Users/bob/x", False)):
+        for homes, stays in (("alice  /Users/bob/alice", True), ("alice  /users/Bob/alice", True), ("alice  /Users/bob", True), ("alice  /System/Volumes/Data/Users/bob", True), ("bobby  /Users/bob", True),
+                             ("alice  /Users/bobby", False), ("alice  /Users/bobby/alice", False), ("alice  /Users/alice/Users/bob/x", False)):
             with self.subTest(homes=homes):
                 self.assertEqual(self.removable("", homes=homes), not stays)
                 self.assertEqual(self.own, not stays)  # root would close it for the other one too
