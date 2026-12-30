@@ -153,6 +153,10 @@
           other-case: {absent: [KEEPER], guard: [keeper], diskutil: "{{ no_token }}"}
           alias-absent: {absent: [keeper-alias], guard: [keeper], diskutil: "{{ no_token }}"}
           alias-admin: {accounts: [{name: keeper-alias}], guard: [keeper], diskutil: "{{ no_token }}"}
+          alias-unguarded: {absent: [keeper-alias], diskutil: "{{ no_token }}"}
+          alias-declared: {accounts: [{name: keeper-alias, admin: true}], diskutil: "{{ no_token }}"}
+          admin-text: {accounts: [{name: keeper, admin: "false"}], guard: [keeper], diskutil: "{{ no_token }}"}
+          only-root: {absent: [keeper], user: root, diskutil: "{{ no_token }}"}
       loop: "{{ cases | dict2items }}"
       loop_control:
         loop_var: case
