@@ -27,7 +27,8 @@ argument_specs:
             type: bool
             default: true
             description: >-
-              Nobody else can look into the home (mode C(0700)). Use C(false) for an account that shares its C(~/Public);
+              Nobody else can look into the home (mode C(0700), an access list that lets somebody in is removed).
+              Use C(false) for an account that shares its C(~/Public);
               the mode then stays as it is. So does a home that belongs to somebody else, with a warning.
           ssh_authorized_keys:
             type: list
@@ -59,7 +60,8 @@ argument_specs:
           Keep the home directory of deleted accounts. When false, the home is removed only if it is exactly C(/Users/<name>),
           a real directory (not a symlink) owned by the account, with no disk mounted in it; anything else is kept with a warning.
           A kept C(/Users/<name>) goes to C(root) with mode C(0700), because a later new account can get the number (UID) of the deleted one
-          and would own its files. A home in another place, or one that is a disk of its own, is left as it is, close it yourself.
+          and would own its files. A home in another place, one that is a disk of its own, or one where another account
+          has its home, is left as it is, with a warning, close it yourself. An account that is logged in or has running processes is refused.
       users_passwords:
         type: dict
         no_log: true

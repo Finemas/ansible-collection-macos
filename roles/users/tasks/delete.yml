@@ -71,6 +71,19 @@
     msg: "Refusing to delete {{ users_name }}: it holds a SecureToken (remove it with sysadminctl -secureTokenOff first)"
   when: users_guid | length > 0 and (users_guid | upper) in (users_crypto.stdout | upper)
 
+# Its processes would lose their home and run on under a number that macOS can give to a new account.
+- name: Look for processes of the account
+  ansible.builtin.command: pgrep -U {{ users_uid }}
+  register: users_running
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse an account that is in use
+  ansible.builtin.fail:
+    msg: "Refusing to delete {{ users_name }}: it is logged in or something runs under it (pgrep exit code {{ users_running.rc }}, 1 would be nothing)"
+  when: users_running.rc != 1
+
 # Only the account's own, real directory is removed; anything else is kept.
 - name: Stat the home directory
   ansible.builtin.stat:
@@ -87,6 +100,13 @@
   check_mode: false
   when: users_home_path == '/Users/' ~ users_name
 
+- name: List homes of all accounts
+  ansible.builtin.command: dscl . -list /Users NFSHomeDirectory
+  register: users_homes_all
+  changed_when: false
+  check_mode: false
+  when: users_home_path == '/Users/' ~ users_name
+
 - name: Decide whether the home is the account's own
   ansible.builtin.set_fact:
     users_home_own: >-
@@ -95,8 +115,10 @@
       and users_home_stat.stat.isdir
       and not users_home_stat.stat.islnk
       and users_home_stat.stat.uid | string == users_uid
-      and users_mounts.stdout is not search(users_home_is_a_disk, ignorecase=true)) | bool }}
+      and users_mounts.stdout is not search(users_home_is_a_disk, ignorecase=true)
+      and users_homes_all.stdout is not search(users_home_of_others, ignorecase=true)) | bool }}
   vars:
+    users_home_of_others: "\\s(/System/Volumes/Data)?/Users/{{ users_name | regex_escape }}/"
     users_home_is_a_disk: " on (/System/Volumes/Data)?/Users/{{ users_name | regex_escape }} [(]"
 
 - name: Decide whether the home may be removed
@@ -111,12 +133,12 @@
 - name: Warn about a kept home directory
   ansible.builtin.debug:
     msg: >-
-      WARNING: keeping home of {{ users_name }} at '{{ users_home_path }}':
-      not a real directory at /Users/{{ users_name }} owned by the account,
-      or a disk is mounted in it
+      WARNING: keeping home of {{ users_name }} at '{{ users_home_path }}': {{ 'a disk is mounted in it' if users_home_own else
+      'it is not a real directory at /Users/' ~ users_name ~ ' owned by the account, it is a disk of its own, or somebody else lives in it.
+      A later account can get the same number (UID), so close it yourself' }}
   when: >-
-    not users_absent_keep_home | bool and not users_home_removable and users_home_path | length > 0
-    and (users_home_path != '/Users/' ~ users_name or users_home_stat.stat.exists)
+    users_home_path | length > 0 and (users_home_path != '/Users/' ~ users_name or users_home_stat.stat.exists)
+    and (not users_home_own or (not users_absent_keep_home | bool and not users_home_removable))
 
 # dscl -delete leaves group memberships behind; a later account with the same name would inherit them.
 - name: Remove the GeneratedUID of the account from its groups
@@ -151,6 +173,11 @@
     owner: root
     mode: "0700"
     follow: false
+  when: users_home_own and (users_absent_keep_home | bool or not users_home_removable)
+
+- name: Remove the access list of the kept home
+  ansible.builtin.command: chmod -N /Users/{{ users_name }} # noqa: command-instead-of-module
+  changed_when: true
   when: users_home_own and (users_absent_keep_home | bool or not users_home_removable)
 
 - name: Delete the account record

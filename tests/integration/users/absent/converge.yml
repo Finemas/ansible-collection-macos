@@ -95,6 +95,23 @@
       changed_when: false
       when: not users_marker.stat.exists
 
+    - name: Create fixture account ivy
+      ansible.builtin.user:
+        name: ivy
+        password: Test-Pass-1
+      no_log: true
+      changed_when: false
+      when: not users_marker.stat.exists
+
+    - name: Create fixture account jack, who lives in the home of ivy
+      ansible.builtin.user:
+        name: jack
+        password: Test-Pass-1
+        home: /Users/ivy/jack
+      no_log: true
+      changed_when: false
+      when: not users_marker.stat.exists
+
     - name: Give the home of hugo to root
       ansible.builtin.file:
         path: /Users/hugo
@@ -156,6 +173,6 @@
           ansible.builtin.include_role:
             name: finemas.macos.users
           vars:
-            users_absent: [carl, dave, gina, hugo]
+            users_absent: [carl, dave, gina, hugo, ivy]
             users_absent_keep_home: false
-            users_ignore: "{{ users_recorded.stdout_lines }}"
+            users_ignore: "{{ users_recorded.stdout_lines + ['jack'] }}"
