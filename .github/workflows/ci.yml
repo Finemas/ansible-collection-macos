@@ -33,6 +33,7 @@ jobs:
       - run: ansible-galaxy collection build --force
       - run: python tests/test_review.py
       - run: python tests/test_ci.py
+      - run: python tests/test_users.py
       - run: shellcheck .github/answer.sh tests/run.sh tests/vm.sh
 
   security: # passwords and keys in the whole history, holes in these workflows
