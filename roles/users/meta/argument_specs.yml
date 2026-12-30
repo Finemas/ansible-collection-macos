@@ -44,7 +44,8 @@ argument_specs:
       users_uid_min:
         type: int
         default: 500
-        description: Lowest UID treated as a human account by the drift check. Names starting with an underscore are never human.
+        description: >-
+          Lowest UID treated as a human account by the drift check. An account below it is never deleted. Names starting with an underscore are never human.
       users_absent_keep_home:
         type: bool
         default: true
@@ -66,4 +67,5 @@ argument_specs:
         default: []
         description: >-
           Extra accounts that must keep admin and must not be deleted. The connection user is always guarded:
-          C(ansible_user), else C(SUDO_USER), else the effective user (root in pull mode, so name the real admin here).
+          C(ansible_user), else C(SUDO_USER), else the effective user. In pull mode that is root: name the real admin here,
+          without it the role refuses to delete accounts or remove admin.

@@ -8,6 +8,14 @@
     users_names_refused: "{{ (users_absent + users_accounts | map(attribute='name') | list) | reject('match', users_name_pattern) | list }}"
   when: users_names_refused | length > 0
 
+# Every run would create such an account and delete it again.
+- name: Refuse an account that is listed twice
+  ansible.builtin.fail:
+    msg: "Refusing the lists of accounts, one of them is there twice: {{ users_names_listed | sort | join(', ') }}"
+  vars:
+    users_names_listed: "{{ (users_absent + users_accounts | map(attribute='name') | list) | map('lower') | list }}"
+  when: users_names_listed | length != users_names_listed | unique | length
+
 - name: Gather minimal facts
   ansible.builtin.setup:
     gather_subset: [min]
@@ -16,32 +24,39 @@
   ansible.builtin.set_fact:
     users_connection_user: "{{ ansible_user | default(ansible_facts['env']['SUDO_USER'] | default(ansible_facts['user_id'])) }}"
     users_nonadmin_names: >-
-      {{ (users_accounts | rejectattr('admin', 'defined') | map(attribute='name') | list)
-      + (users_accounts | selectattr('admin', 'defined') | rejectattr('admin') | map(attribute='name') | list) }}
+      {{ users_accounts | map(attribute='name') | zip(users_accounts | map(attribute='admin', default=false) | map('bool'))
+      | rejectattr(1) | map('first') | list }}
 
+# In small letters: macOS does not tell Admin from admin.
 - name: Derive guarded accounts
   ansible.builtin.set_fact:
-    users_guarded: "{{ (users_guard_accounts + [users_connection_user]) | reject('equalto', '') | unique | list }}"
+    users_guarded: "{{ (users_guard_accounts + [users_connection_user]) | map('lower') | reject('equalto', '') | unique | list }}"
+
+# In pull mode the role runs as root, and nothing tells it who the administrator is.
+- name: Refuse to take rights or accounts away when only root is guarded
+  ansible.builtin.fail:
+    msg: Refusing to remove admin or delete accounts as root, name the administrator in users_guard_accounts
+  when: users_guarded == ['root'] and (users_nonadmin_names + users_absent) | length > 0
 
 - name: Refuse to remove admin from the connection user
   ansible.builtin.fail:
     msg: Refusing to remove admin from the connection user
-  when: users_connection_user in users_nonadmin_names
+  when: users_connection_user | lower in users_nonadmin_names | map('lower')
 
 - name: Refuse to remove admin from a guarded account
   ansible.builtin.fail:
-    msg: "Refusing to remove admin from guarded account {{ users_nonadmin_names | intersect(users_guarded) | first }}"
-  when: users_nonadmin_names | intersect(users_guarded) | length > 0
+    msg: "Refusing to remove admin from guarded account {{ users_nonadmin_names | map('lower') | intersect(users_guarded) | first }}"
+  when: users_nonadmin_names | map('lower') | intersect(users_guarded) | length > 0
 
 - name: Refuse to delete the connection user
   ansible.builtin.fail:
     msg: Refusing to delete the connection user
-  when: users_connection_user in users_absent
+  when: users_connection_user | lower in users_absent | map('lower')
 
 - name: Refuse to delete a guarded account
   ansible.builtin.fail:
-    msg: "Refusing to delete guarded account {{ users_absent | intersect(users_guarded) | first }}"
-  when: users_absent | intersect(users_guarded) | length > 0
+    msg: "Refusing to delete guarded account {{ users_absent | map('lower') | intersect(users_guarded) | first }}"
+  when: users_absent | map('lower') | intersect(users_guarded) | length > 0
 
 - name: List human accounts
   ansible.builtin.shell: |
@@ -78,7 +93,7 @@
   when: users_autologin | length > 0
 
 - name: Look up declared accounts
-  ansible.builtin.command: dscl . -read /Users/{{ item.name }} UniqueID
+  ansible.builtin.command: dscl . -read /Users/{{ item.name }} RecordName UniqueID
   loop: "{{ users_accounts }}"
   loop_control:
     label: "{{ item.name }}"
@@ -86,6 +101,16 @@
   changed_when: false
   failed_when: false
   check_mode: false
+
+# The record knows all names of the account, its aliases included.
+- name: Refuse to remove admin from a guarded account written in another way
+  ansible.builtin.fail:
+    msg: "Refusing to remove admin from guarded account {{ users_demoted | intersect(users_guarded) | first }}"
+  vars:
+    users_demoted: >-
+      {{ users_lookup.results | selectattr('item.name', 'in', users_nonadmin_names) | map(attribute='stdout') | join('\n')
+      | regex_findall('(?m)^RecordName:(.*(?:\n .*)*)') | join(' ') | lower | split }}
+  when: users_demoted | intersect(users_guarded) | length > 0
 
 - name: Collect missing accounts
   ansible.builtin.set_fact:

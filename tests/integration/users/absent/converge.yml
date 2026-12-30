@@ -48,7 +48,7 @@
       changed_when: false
       when: not users_bob_home.stat.exists
 
-    # Run before carl, dave and gina exist: the drift check would reject them as undeclared.
+    # Run before the other accounts exist: the drift check would reject them as undeclared.
     - name: Delete bob and keep the home
       ansible.builtin.include_role:
         name: finemas.macos.users
@@ -87,6 +87,26 @@
       changed_when: false
       when: not users_marker.stat.exists
 
+    - name: Create fixture account hugo
+      ansible.builtin.user:
+        name: hugo
+        password: Test-Pass-1
+      no_log: true
+      changed_when: false
+      when: not users_marker.stat.exists
+
+    - name: Give the home of hugo to root
+      ansible.builtin.file:
+        path: /Users/hugo
+        owner: root
+      changed_when: false
+      when: not users_marker.stat.exists
+
+    - name: Lock a file in the home of carl
+      ansible.builtin.shell: touch /Users/carl/locked && chflags uchg /Users/carl/locked
+      changed_when: false
+      when: not users_marker.stat.exists
+
     - name: Add carl to the fixture group by GeneratedUID only
       ansible.builtin.shell: |
         set -o pipefail
@@ -106,7 +126,7 @@
 
     - name: Write the other mount
       ansible.builtin.copy:
-        content: "#!/bin/sh\necho '/dev/disk9s1 on /Users/gina/disk (apfs, local)'\n"
+        content: "#!/bin/sh\n/sbin/mount\necho '/dev/disk9s1 on /Users/gina/disk (apfs, local)'\n"
         dest: /var/tmp/finemas-users-mount/mount
         mode: "0755"
 
@@ -128,7 +148,7 @@
         force: false
         mode: "0644"
 
-    - name: Delete carl, dave and gina, removing homes only where safe
+    - name: Delete the others, removing homes only where safe
       environment:
         PATH: /var/tmp/finemas-users-mount:/usr/bin:/bin:/usr/sbin:/sbin
       block:
@@ -136,6 +156,6 @@
           ansible.builtin.include_role:
             name: finemas.macos.users
           vars:
-            users_absent: [carl, dave, gina]
+            users_absent: [carl, dave, gina, hugo]
             users_absent_keep_home: false
             users_ignore: "{{ users_recorded.stdout_lines }}"
