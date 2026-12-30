@@ -38,15 +38,15 @@ class Answer(unittest.TestCase):
         self.assertIn("Adds a role.", sent)
         self.assertTrue(green)
 
-    def test_never_approves_what_somebody_else_wrote(self):
+    def test_on_the_request_of_somebody_else_it_only_comments(self):
         for owners in ("false", "", "null"):  # their text could have talked the agent into it
             with self.subTest(owners=owners):
-                sent, green = self.posts(self.answer("approve"), owners=owners)
-                self.assertNotIn("APPROVE", sent)
-                self.assertIn("event=COMMENT", sent)
-                self.assertIn("Adds a role.", sent)
-                self.assertTrue(green)
-                self.assertIn("event=REQUEST_CHANGES", self.posts(self.answer("request_changes"), owners=owners)[0])
+                for verdict, first in (("approve", "Nothing to repair found."), ("request_changes", "Something has to be repaired.")):
+                    sent, green = self.posts(self.answer(verdict), owners=owners)
+                    self.assertIn("event=COMMENT", sent)  # a request for changes would block the repaired change too
+                    self.assertIn(first, sent)
+                    self.assertIn("Adds a role.", sent)
+                    self.assertTrue(green)  # started by hand, the check stands on main and not on the change
 
     def test_asks_for_changes_and_is_red(self):
         sent, green = self.posts(self.answer("request_changes"))
@@ -113,7 +113,11 @@ class Token(unittest.TestCase):
                 self.assertIn("+a dangerous line", diff)
                 self.assertNotIn("\0", diff)  # the agent might refuse to open it
 
-    def read_by_the_agent(self, attributes, content):
+    def test_the_change_cannot_hide_a_submodule(self):
+        diff = self.read_by_the_agent("", b"", submodule="roles/hidden")
+        self.assertIn("diff --git a/roles/hidden b/roles/hidden", diff)
+
+    def read_by_the_agent(self, attributes, content, submodule=None):
         step = next(step for step in self.job["steps"] if "change.diff" in step.get("run", "") and "claude" not in step["run"])
         with tempfile.TemporaryDirectory() as tmp:
             change = pathlib.Path(tmp) / "change"
@@ -123,7 +127,11 @@ class Token(unittest.TestCase):
             base = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
             (change / ".gitattributes").write_text(attributes)
             (change / "role.yml").write_bytes(content)
+            if submodule:
+                (change / ".gitmodules").write_text(f'[submodule "x"]\n\tpath = {submodule}\n\turl = https://example.com/x\n\tignore = all\n')
             subprocess.run([*git, "add", "-A"], check=True)
+            if submodule:
+                subprocess.run([*git, "update-index", "--add", "--cacheinfo", f"160000,{base},{submodule}"], check=True)
             subprocess.run([*git, "commit", "-q", "-m", "change"], check=True)
             (pathlib.Path(tmp) / "request.json").write_text(json.dumps({"user": {"login": "stranger"}, "title": "T", "body": None}))
             subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], check=True, cwd=tmp,

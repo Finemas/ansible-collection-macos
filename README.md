@@ -52,7 +52,7 @@ flowchart LR
   C -. "something to repair" .-> A
 ```
 
-What a change has to keep is in [REVIEW.md](REVIEW.md), how to describe it in [AGENTS.md](AGENTS.md). The agent only reads the change and starts nothing from it; its answer is advice, and it never approves what somebody else wrote. On a merge request of somebody else the check `review` counts as skipped, so look for the review itself. A new role or option needs a scenario in `tests/integration`.
+What a change has to keep is in [REVIEW.md](REVIEW.md), how to describe it in [AGENTS.md](AGENTS.md). The agent only reads the change and starts nothing from it; its answer is advice, and on a merge request of somebody else it only comments. There the check `review` counts as skipped, so look for the review itself. A new role or option needs a scenario in `tests/integration`.
 
 ## Credits
 
