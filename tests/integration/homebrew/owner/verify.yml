@@ -3,7 +3,7 @@
   hosts: all
   gather_facts: false
   vars:
-    brew_user: "{{ lookup('env', 'USER') }}"
+    brew_user: brewer
     prefix: /opt/homebrew
   tasks:
     - name: List formulae as the brew user
@@ -17,6 +17,12 @@
       ansible.builtin.command: stat -f %Su {{ prefix }}/Cellar/hello
       register: owner
       changed_when: false
+
+    - name: Check that the brew user is not an administrator
+      ansible.builtin.command: dseditgroup -o checkmember -m {{ brew_user }} admin
+      register: administrator
+      changed_when: false
+      failed_when: administrator.stdout is not match('^no ')
 
     - name: Assert hello is installed and owned by the brew user
       ansible.builtin.assert:
