@@ -1,5 +1,5 @@
 ---
-# With another `diskutil` first on PATH, because no account of a fresh Mac can unlock its disk.
+# With another `diskutil` first on PATH: no account of a fresh Mac can unlock its disk.
 - name: Create the folder of the other diskutil
   ansible.builtin.file:
     path: /var/tmp/finemas-users-{{ case.key }}
@@ -8,11 +8,11 @@
 
 - name: Write the other diskutil
   ansible.builtin.copy:
-    content: "#!/bin/sh\n{{ case.value }}\n"
+    content: "#!/bin/sh\n{{ case.value.diskutil }}\n"
     dest: /var/tmp/finemas-users-{{ case.key }}/diskutil
     mode: "0755"
 
-- name: Try to delete keeper
+- name: Try to delete the account
   environment:
     PATH: /var/tmp/finemas-users-{{ case.key }}:/usr/bin:/bin:/usr/sbin:/sbin
   block:
@@ -20,13 +20,13 @@
       ansible.builtin.include_role:
         name: finemas.macos.users
       vars:
-        users_absent: [keeper]
+        users_absent: ["{{ case.value.absent }}"]
         users_absent_keep_home: false
         users_ignore: "{{ users_recorded.stdout_lines }}"
 
     - name: Fail if deletion was accepted
       ansible.builtin.fail:
-        msg: Role accepted deleting keeper
+        msg: "Role accepted deleting '{{ case.value.absent }}'"
   rescue:
     - name: Store failure message
       ansible.builtin.copy:

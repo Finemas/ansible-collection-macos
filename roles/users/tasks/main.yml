@@ -1,4 +1,13 @@
 ---
+# `dscl . -delete /Users/` without a name deletes every account of the Mac.
+- name: Refuse what is not a name of an account
+  ansible.builtin.fail:
+    msg: "Refusing '{{ users_names_refused | first }}': not a name of an account (letters, digits, dots, dashes and underscores)"
+  vars:
+    users_name_pattern: '^[A-Za-z0-9_][A-Za-z0-9_.-]*\Z'
+    users_names_refused: "{{ (users_absent + users_accounts | map(attribute='name') | list) | reject('match', users_name_pattern) | list }}"
+  when: users_names_refused | length > 0
+
 - name: Gather minimal facts
   ansible.builtin.setup:
     gather_subset: [min]

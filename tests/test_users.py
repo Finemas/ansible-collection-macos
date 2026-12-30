@@ -8,7 +8,9 @@ from ansible.plugins.loader import init_plugin_loader
 from ansible.template import Templar, trust_as_template
 
 init_plugin_loader()
-DELETE = yaml.safe_load((pathlib.Path(__file__).resolve().parent.parent / "roles/users/tasks/delete.yml").read_text())
+TASKS = pathlib.Path(__file__).resolve().parent.parent / "roles/users/tasks"
+DELETE = yaml.safe_load((TASKS / "delete.yml").read_text())
+MAIN = yaml.safe_load((TASKS / "main.yml").read_text())
 MEMBERS = "GroupMembership = (\n    root,\n    bob\n)\n"
 IDS = 'GroupMembers = (\n    "AAAA-1111"\n)\n'
 
@@ -23,6 +25,48 @@ def fact(name, **var):
 
 def place(text):
     return next(i for i, task in enumerate(DELETE) if text in str(task))
+
+
+class Names(unittest.TestCase):
+    """`dscl . -delete /Users/` without a name deletes every account of the Mac."""
+
+    def refused(self, absent=(), accounts=()):
+        task = MAIN[0]
+        self.assertIn("not a name of an account", task["ansible.builtin.fail"]["msg"])
+        lists = {"users_absent": list(absent), "users_accounts": [{"name": name} for name in accounts]}
+        pattern = task["vars"]["users_name_pattern"]
+        names = value(task["vars"]["users_names_refused"], users_name_pattern=pattern, **lists)
+        return value("{{ " + task["when"] + " }}", users_names_refused=names)
+
+    def test_refuses_what_is_not_a_name(self):
+        for name in ("", " ", "a b", "/", "a/b", "../Groups/admin", ".", "..", "-delete", "bob\n", "bob\npasswd", "*"):
+            with self.subTest(name=name):
+                self.assertTrue(self.refused(absent=["bob", name]))
+                self.assertTrue(self.refused(accounts=["bob", name]))
+
+    def test_takes_names(self):
+        self.assertFalse(self.refused(absent=["bob", "vm-dev", "_x", "j.doe", "Alice2"], accounts=["ci"]))
+        self.assertFalse(self.refused())
+
+
+class Records(unittest.TestCase):
+    """The last look before deleting: at the record itself, not at the name somebody wrote."""
+
+    def stops(self, text, **var):
+        at = place(text)
+        self.assertLess(at, next(i for i, task in enumerate(DELETE) if task.get("changed_when") is True))
+        return value("{{ " + DELETE[at]["when"] + " }}", **var)
+
+    def test_an_account_of_the_system(self):
+        for uid, stops in (("0", True), ("-2", True), ("1", True), ("", True), ("499", True), ("500", False), ("501", False)):
+            with self.subTest(uid=uid):
+                self.assertEqual(self.stops("belongs to the system", users_uid=uid, users_uid_min=500), stops)
+
+    def test_a_guarded_account_under_another_name(self):
+        for names, stops in (("RecordName: admin com.apple.idms.appleid.prd.1", True), ("RecordName:\n admin\n Old Admin", True), ("RecordName: bob admin2", False)):
+            with self.subTest(names=names):
+                found = fact("users_record_names", users_record={"stdout": f"GeneratedUID: AAAA\n{names}\nUniqueID: 501"})
+                self.assertEqual(self.stops("is the guarded account", users_record_names=found, users_guarded=["Admin"]), stops)
 
 
 class Groups(unittest.TestCase):
