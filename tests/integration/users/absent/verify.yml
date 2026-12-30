@@ -15,6 +15,11 @@
         path: /Users/bob
       register: bob_home
 
+    - name: Look up the access list of bob home
+      ansible.builtin.command: ls -lde /Users/bob
+      register: bob_access
+      changed_when: false
+
     - name: Search groups for bob
       ansible.builtin.command: dscl . -search /Groups GroupMembership bob
       register: bob_groups
@@ -89,6 +94,7 @@
           - bob.rc != 0
           - bob_home.stat.exists
           - bob_home.stat.uid == 0 and bob_home.stat.mode == '0700'
+          - bob_access.stdout_lines | length == 1
           - bob_groups.stdout | trim == ''
           - carl.rc != 0
           - not carl_home.stat.exists
