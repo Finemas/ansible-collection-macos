@@ -63,8 +63,8 @@ jobs:
           {
             jq -r '"Author: \(.user.login)\nTitle: \(.title)\n\nDescription:\n\(.body // "")\n\nCommits:"' "$RUNNER_TEMP/request.json"
             git -C change log --no-merges --format='- %B' "$BASE..HEAD"
-            # As text: by its attributes or one zero character a change could pass its files off as binary and hide their lines.
-            git -C change diff --text "$BASE...HEAD" | tr '\0' '?'
+            # As text and with submodules: a change could pass its files off as binary or tell git to leave a submodule out.
+            git -C change diff --text --ignore-submodules=none "$BASE...HEAD" | tr '\0' '?'
           } >change.diff
       - run: npm install --global @anthropic-ai/claude-code@2.1.358 # zizmor: ignore[adhoc-packages] one package, fixed version
       - name: read the change
