@@ -3,8 +3,24 @@
   hosts: all
   gather_facts: false
   become: true
+  pre_tasks:
+    - name: Create fixture account brewer, who is not an administrator
+      ansible.builtin.user:
+        name: brewer
+      changed_when: false
+
+    - name: Look up whose Homebrew is
+      ansible.builtin.stat:
+        path: /opt/homebrew/bin/brew
+      register: brew
+
+    - name: Give Homebrew to brewer
+      ansible.builtin.command: chown -hR brewer /opt/homebrew
+      changed_when: false
+      when: brew.stat.pw_name != 'brewer'
+
   roles:
     - role: finemas.macos.homebrew
       vars:
-        homebrew_user: "{{ lookup('env', 'USER') }}"
+        homebrew_user: brewer
         homebrew_formulae: [hello]
