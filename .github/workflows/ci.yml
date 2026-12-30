@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency: # a new push stops the tests of the older one, they would only take the few Macs
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-latest

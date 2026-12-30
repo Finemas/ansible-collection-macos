@@ -50,7 +50,7 @@
       failed_when: false
 
     - name: Look up modes of the homes
-      ansible.builtin.command: stat -f '%Lp' /Users/alice /Users/dora
+      ansible.builtin.command: stat -f '%Lp %Su' /Users/alice /Users/dora /var/empty
       register: homes
       changed_when: false
 
@@ -71,8 +71,9 @@
           - opened.results[2].rc == 0
           - opened.results[3].rc != 0
           - peek.rc != 0
-          - homes.stdout_lines[0] == '700'
-          - homes.stdout_lines[1] != '700'
+          - homes.stdout_lines[0] == '700 alice'
+          - homes.stdout_lines[1] != '700 dora'
+          - homes.stdout_lines[2] == '755 root'
           - seen.stdout == ''
         quiet: true
 

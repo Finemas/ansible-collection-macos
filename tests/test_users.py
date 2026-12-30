@@ -181,7 +181,8 @@ class Home(unittest.TestCase):
     def removable(self, mounts, root="/dev/disk3s1 on / (apfs, local)\n", **other):
         mounts, stat = root + mounts, {"exists": True, "isdir": True, "islnk": False, "uid": 555} | other
         pattern = value(DELETE[place("users_mounted_in_home")]["vars"]["users_mounted_in_home"], users_name="bob")
-        self.own = fact("users_home_own", users_name="bob", users_uid="555", users_home_path="/Users/bob", users_home_stat={"stat": stat})
+        disk = value(DELETE[place("users_home_is_a_disk")]["vars"]["users_home_is_a_disk"], users_name="bob")
+        self.own = fact("users_home_own", users_home_is_a_disk=disk, users_name="bob", users_uid="555", users_home_path="/Users/bob", users_home_stat={"stat": stat}, users_mounts={"stdout": mounts})
         return fact("users_home_removable", users_mounted_in_home=pattern, users_home_own=self.own, users_mounts={"stdout": mounts})
 
     def test_a_kept_home_goes_to_root(self):
@@ -190,7 +191,8 @@ class Home(unittest.TestCase):
         self.assertLess(at, place("dscl . -delete /Users/"))
         self.assertEqual(DELETE[at]["ansible.builtin.file"], {"path": "/Users/{{ users_name }}", "owner": "root", "mode": "0700", "follow": False})
         disk = "/dev/disk9s1 on /Users/bob/disk (apfs, local)\n"
-        for keep, mounts, other, closes in ((True, "", {}, True), ("true", disk, {}, True), (False, disk, {}, True), (False, "", {}, False),
+        itself = "/dev/disk9s1 on /System/Volumes/Data/Users/bob (apfs, local)\n"
+        for keep, mounts, other, closes in ((True, itself, {}, False), (False, itself, {}, False), (True, "", {}, True), ("true", disk, {}, True), (False, disk, {}, True), (False, "", {}, False),
                                             (True, "", {"uid": 0}, False), (True, "", {"islnk": True}, False), (True, "", {"exists": False}, False)):
             with self.subTest(keep=keep, mounts=mounts, other=other):
                 removable = self.removable(mounts, **other)
@@ -246,7 +248,31 @@ class Passwords(unittest.TestCase):
                 self.assertEqual(found, [{"name": "bob"}] if none else [])
 
 
+class Hidden(unittest.TestCase):
+    def test_an_account_that_was_never_hidden(self):
+        """dscl has nothing to say about it: the exit code is 0 and the output empty."""
+        for name in ("Reconcile hidden flags", "Report pending hidden changes (check mode)"):
+            task = next(task for task in MAIN if task["name"] == name)
+            for output, rc, hidden, changes in (("", 0, False, False), ("", 0, True, True), ("", 56, False, False), ("dsAttrTypeNative:IsHidden: 1", 0, False, True),
+                                                ("IsHidden: 1", 0, True, False), ("IsHidden: 0", 0, False, False), ("IsHidden: 0", 0, True, True)):
+                with self.subTest(name=name, output=output, rc=rc, hidden=hidden):
+                    item = {"rc": rc, "stdout": output, "item": {"name": "bob", "hidden": hidden}}
+                    self.assertEqual(value("{{ " + task["when"] + " }}", item=item, ansible_check_mode=True), changes)
+
+
 class Homes(unittest.TestCase):
+    def test_an_account_without_a_home_is_left_alone(self):
+        look = next(task for task in MAIN if task["name"] == "Look up which homes exist")
+        homes = [{"item": {"name": "bob"}, "stdout": "NFSHomeDirectory: /Users/bob"}, {"item": {"name": "erin"}, "stdout": ""}]
+        self.assertEqual([home["item"]["name"] for home in value(look["loop"], users_homes={"results": homes})], ["bob"])
+
+    def test_a_home_of_somebody_else_is_left_alone(self):
+        close = next(task for task in MAIN if task["name"] == "Close homes")
+        for owner, private, closes in (("bob", True, True), ("root", True, False), ("bob", False, False)):
+            with self.subTest(owner=owner, private=private):
+                item = {"item": {"item": {"name": "bob", "private_home": private}}, "stat": {"exists": True, "pw_name": owner}}
+                self.assertEqual(all(value("{{ " + when + " }}", item=item) for when in close["when"]), closes)
+
     def test_an_account_is_not_created_over_an_old_home(self):
         stop = MAIN[place("exists, move it away first", MAIN)]
         self.assertLess(place("exists, move it away first", MAIN), next(i for i, task in enumerate(MAIN) if "ansible.builtin.user" in task))
