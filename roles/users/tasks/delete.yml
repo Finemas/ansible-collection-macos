@@ -87,14 +87,19 @@
   check_mode: false
   when: users_home_path == '/Users/' ~ users_name
 
-- name: Decide whether the home may be removed
+- name: Decide whether the home is the account's own
   ansible.builtin.set_fact:
-    users_home_removable: >-
+    users_home_own: >-
       {{ (users_home_path == '/Users/' ~ users_name
       and users_home_stat.stat.exists
       and users_home_stat.stat.isdir
       and not users_home_stat.stat.islnk
-      and users_home_stat.stat.uid | string == users_uid
+      and users_home_stat.stat.uid | string == users_uid) | bool }}
+
+- name: Decide whether the home may be removed
+  ansible.builtin.set_fact:
+    users_home_removable: >-
+      {{ (users_home_own
       and ' on / (' in users_mounts.stdout
       and users_mounts.stdout is not search(users_mounted_in_home, ignorecase=true)) | bool }}
   vars:
@@ -135,6 +140,15 @@
     path: "/Users/{{ users_name }}"
     state: absent
   when: not users_absent_keep_home | bool and users_home_removable
+
+# macOS can give the number of the deleted account to the next one, which would then own the old files and keys.
+- name: Give the kept home to root
+  ansible.builtin.file:
+    path: "/Users/{{ users_name }}"
+    owner: root
+    mode: "0700"
+    follow: false
+  when: users_home_own and (users_absent_keep_home | bool or not users_home_removable)
 
 - name: Delete the account record
   ansible.builtin.command: dscl . -delete /Users/{{ users_name }}

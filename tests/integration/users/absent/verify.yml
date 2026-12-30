@@ -70,12 +70,13 @@
       changed_when: false
       failed_when: false
 
-    # The homes that stay: dave has a decoy, gina a disk in it, the one of hugo belongs to root.
+    # The homes that stay: bob asked for it, dave has a decoy, gina a disk in it, the one of hugo belongs to root.
     - name: Assert all are gone, bob from every group too, and only the home of carl
       ansible.builtin.assert:
         that:
           - bob.rc != 0
           - bob_home.stat.exists
+          - bob_home.stat.uid == 0 and bob_home.stat.mode == '0700'
           - bob_groups.stdout | trim == ''
           - carl.rc != 0
           - not carl_home.stat.exists
@@ -83,6 +84,7 @@
           - dave_home.stat.exists
           - gina.rc != 0
           - gina_home.stat.exists
+          - gina_home.stat.uid == 0 and gina_home.stat.mode == '0700'
           - hugo.rc != 0
           - hugo_home.stat.exists
           - members.stdout is not search('[0-9A-F]{8}-')

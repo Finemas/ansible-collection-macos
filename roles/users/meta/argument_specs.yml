@@ -58,7 +58,8 @@ argument_specs:
         description: >-
           Keep the home directory of deleted accounts. When false, the home is removed only if it is exactly C(/Users/<name>),
           a real directory (not a symlink) owned by the account, with no disk mounted in it; anything else is kept with a warning.
-          A kept home still belongs to the number (UID) of the deleted account, and a later new account can get the same number.
+          A kept C(/Users/<name>) goes to C(root) with mode C(0700), because a later new account can get the number (UID) of the deleted one
+          and would own its files. A home in another place is left as it is, close it yourself.
       users_passwords:
         type: dict
         no_log: true

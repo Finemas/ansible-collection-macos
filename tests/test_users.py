@@ -180,8 +180,21 @@ class Home(unittest.TestCase):
 
     def removable(self, mounts, root="/dev/disk3s1 on / (apfs, local)\n", **other):
         mounts, stat = root + mounts, {"exists": True, "isdir": True, "islnk": False, "uid": 555} | other
-        pattern = value(DELETE[place("users_home_removable")]["vars"]["users_mounted_in_home"], users_name="bob")
-        return fact("users_home_removable", users_mounted_in_home=pattern, users_name="bob", users_uid="555", users_home_path="/Users/bob", users_home_stat={"stat": stat}, users_mounts={"stdout": mounts})
+        pattern = value(DELETE[place("users_mounted_in_home")]["vars"]["users_mounted_in_home"], users_name="bob")
+        self.own = fact("users_home_own", users_name="bob", users_uid="555", users_home_path="/Users/bob", users_home_stat={"stat": stat})
+        return fact("users_home_removable", users_mounted_in_home=pattern, users_home_own=self.own, users_mounts={"stdout": mounts})
+
+    def test_a_kept_home_goes_to_root(self):
+        """macOS can give the number of a deleted account to the next one, which would own the old files."""
+        at = place("Give the kept home to root")
+        self.assertLess(at, place("dscl . -delete /Users/"))
+        self.assertEqual(DELETE[at]["ansible.builtin.file"], {"path": "/Users/{{ users_name }}", "owner": "root", "mode": "0700", "follow": False})
+        disk = "/dev/disk9s1 on /Users/bob/disk (apfs, local)\n"
+        for keep, mounts, other, closes in ((True, "", {}, True), ("true", disk, {}, True), (False, disk, {}, True), (False, "", {}, False),
+                                            (True, "", {"uid": 0}, False), (True, "", {"islnk": True}, False), (True, "", {"exists": False}, False)):
+            with self.subTest(keep=keep, mounts=mounts, other=other):
+                removable = self.removable(mounts, **other)
+                self.assertEqual(value("{{ " + DELETE[at]["when"] + " }}", users_absent_keep_home=keep, users_home_own=self.own, users_home_removable=removable), closes)
 
     def test_a_mounted_disk_keeps_it(self):
         for path in ("/Users/bob", "/Users/bob/disk", "/Users/bob/My (old) disk", "/System/Volumes/Data/Users/bob/disk", "/users/Bob"):
@@ -225,7 +238,6 @@ class Passwords(unittest.TestCase):
                 self.assertFalse(self.refused(password))
                 line = value(send["ansible.builtin.command"]["stdin"], item={"name": "bob"}, users_passwords={"bob": password})
                 self.assertEqual(line, f'passwd /Users/bob "{password}"')
-
 
     def test_who_has_none(self):
         for output, none in (("Password: *", True), ("", True), ("Password: ********", False), ("Password: x", False)):
