@@ -21,6 +21,7 @@
         name: finemas.macos.users
       vars:
         users_absent: [keeper]
+        users_absent_keep_home: false
         users_ignore: "{{ users_recorded.stdout_lines }}"
 
     - name: Fail if deletion was accepted

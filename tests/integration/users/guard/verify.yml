@@ -23,7 +23,11 @@
       failed_when: false
 
     - name: Look up keeper
-      ansible.builtin.command: dscl . -read /Users/keeper UniqueID
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - dscl . -read /Users/keeper UniqueID
+        - dseditgroup -o checkmember -m keeper admin
+        - ls -d /Users/keeper
       changed_when: false
 
     - name: Assert refusals and unchanged membership

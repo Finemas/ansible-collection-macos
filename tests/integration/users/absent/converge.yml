@@ -48,7 +48,7 @@
       changed_when: false
       when: not users_bob_home.stat.exists
 
-    # Run before carl and dave exist: the drift check would reject them as undeclared.
+    # Run before carl, dave and gina exist: the drift check would reject them as undeclared.
     - name: Delete bob and keep the home
       ansible.builtin.include_role:
         name: finemas.macos.users
@@ -79,6 +79,37 @@
       changed_when: false
       when: not users_marker.stat.exists
 
+    - name: Create fixture account gina
+      ansible.builtin.user:
+        name: gina
+        password: Test-Pass-1
+      no_log: true
+      changed_when: false
+      when: not users_marker.stat.exists
+
+    - name: Add carl to the fixture group by GeneratedUID only
+      ansible.builtin.shell: |
+        set -o pipefail
+        dscl . -append /Groups/finemastest GroupMembers "$(dscl . -read /Users/carl GeneratedUID | awk '{print $2}')"
+        dscl . -read /Groups/finemastest GroupMembers | grep -q -- -
+      args:
+        executable: /bin/bash
+      changed_when: false
+      when: not users_marker.stat.exists
+
+    # Another `mount` first on PATH says that gina has a disk in the home.
+    - name: Create the folder of the other mount
+      ansible.builtin.file:
+        path: /var/tmp/finemas-users-mount
+        state: directory
+        mode: "0755"
+
+    - name: Write the other mount
+      ansible.builtin.copy:
+        content: "#!/bin/sh\necho '/dev/disk9s1 on /Users/gina/disk (apfs, local)'\n"
+        dest: /var/tmp/finemas-users-mount/mount
+        mode: "0755"
+
     - name: Look up carl home
       ansible.builtin.stat:
         path: /Users/carl
@@ -97,10 +128,14 @@
         force: false
         mode: "0644"
 
-    - name: Delete carl and dave, removing homes only where safe
-      ansible.builtin.include_role:
-        name: finemas.macos.users
-      vars:
-        users_absent: [carl, dave]
-        users_absent_keep_home: false
-        users_ignore: "{{ users_recorded.stdout_lines }}"
+    - name: Delete carl, dave and gina, removing homes only where safe
+      environment:
+        PATH: /var/tmp/finemas-users-mount:/usr/bin:/bin:/usr/sbin:/sbin
+      block:
+        - name: Apply role
+          ansible.builtin.include_role:
+            name: finemas.macos.users
+          vars:
+            users_absent: [carl, dave, gina]
+            users_absent_keep_home: false
+            users_ignore: "{{ users_recorded.stdout_lines }}"

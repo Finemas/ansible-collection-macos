@@ -42,7 +42,24 @@
         path: /Users/Shared/decoy-dave
       register: dave_home
 
-    - name: Assert bob is gone from every group with home kept, carl is fully gone and dave's decoy home survived
+    - name: Look up gina
+      ansible.builtin.command: dscl . -read /Users/gina UniqueID
+      register: gina
+      changed_when: false
+      failed_when: false
+
+    - name: Look up gina home
+      ansible.builtin.stat:
+        path: /Users/gina
+      register: gina_home
+
+    - name: Read who the fixture group holds by GeneratedUID
+      ansible.builtin.command: dscl . -read /Groups/finemastest GroupMembers
+      register: members
+      changed_when: false
+      failed_when: false
+
+    - name: Assert bob is gone from every group with home kept, carl is fully gone, the homes of dave (decoy) and gina (a disk in it) survived
       ansible.builtin.assert:
         that:
           - bob.rc != 0
@@ -52,13 +69,16 @@
           - not carl_home.stat.exists
           - dave.rc != 0
           - dave_home.stat.exists
+          - gina.rc != 0
+          - gina_home.stat.exists
+          - members.stdout is not search('[0-9A-F]{8}-')
         quiet: true
 
     - name: Remove leftovers so the scenario can run again
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
-      loop: [/Users/bob, /Users/dave, /Users/Shared/decoy-dave, /var/tmp/finemas-users-absent-carl]
+      loop: [/Users/bob, /Users/dave, /Users/gina, /Users/Shared/decoy-dave, /var/tmp/finemas-users-absent-carl, /var/tmp/finemas-users-mount]
 
     - name: Remove fixture group
       ansible.builtin.command: dscl . -delete /Groups/finemastest

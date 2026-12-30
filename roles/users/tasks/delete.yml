@@ -5,12 +5,6 @@
   changed_when: false
   check_mode: false
 
-- name: List groups of the account to delete
-  ansible.builtin.command: dscl . -search /Groups GroupMembership {{ users_name }}
-  register: users_groups
-  changed_when: false
-  check_mode: false
-
 - name: List APFS cryptographic users
   ansible.builtin.command: diskutil apfs listCryptoUsers /
   register: users_crypto
@@ -29,13 +23,28 @@
     users_uid: "{{ users_record.stdout | regex_findall('(?m)^UniqueID: (\\S+)') | first | default('') }}"
     users_guid: "{{ users_record.stdout | regex_findall('(?m)^GeneratedUID: (\\S+)') | first | default('') }}"
     users_home_path: "{{ users_record.stdout | regex_findall('(?m)^NFSHomeDirectory:[ \\t]*(?:\\n[ \\t]*)?(.*)$') | first | default('') }}"
-    users_group_names: "{{ users_groups.stdout | regex_findall('(?m)^(\\S.*?)\\s+GroupMembership = ') }}"
+
+# A group holds an account by its name, by its GeneratedUID, or by both.
+- name: List groups of the account to delete
+  ansible.builtin.command:
+    argv: [dscl, ., -search, /Groups, "{{ item.key }}", "{{ item.value }}"]
+  loop: "{{ {'GroupMembership': users_name, 'GroupMembers': users_guid} | dict2items | selectattr('value') | list }}"
+  register: users_groups
+  changed_when: false
+  check_mode: false
+
+- name: Set group facts
+  ansible.builtin.set_fact:
+    users_group_names: "{{ users_groups.results[0].stdout | regex_findall('(?m)^(\\S.*?)\\s+GroupMembership = ') }}"
+    users_group_ids: "{{ users_groups.results[1:] | map(attribute='stdout') | join | regex_findall('(?m)^(\\S.*?)\\s+GroupMembers = ') }}"
 
 # A group that is missed would be inherited by a later account of the same name.
 - name: Refuse when the groups cannot be read
   ansible.builtin.fail:
     msg: "Refusing to delete {{ users_name }}: cannot read the groups it is in from the answer of dscl"
-  when: users_groups.stdout | trim | length > 0 and users_group_names | length == 0
+  when: >-
+    (users_groups.results[0].stdout | trim | length > 0 and users_group_names | length == 0)
+    or (users_groups.results[1:] | map(attribute='stdout') | join | trim | length > 0 and users_group_ids | length == 0)
 
 # dscl -delete would leave the crypto user behind, so such accounts are refused untouched.
 - name: Refuse accounts holding a SecureToken
@@ -52,6 +61,13 @@
   check_mode: false
   when: users_home_path == '/Users/' ~ users_name
 
+- name: List mounted disks
+  ansible.builtin.command: mount # noqa: command-instead-of-module
+  register: users_mounts
+  changed_when: false
+  check_mode: false
+  when: users_home_path == '/Users/' ~ users_name
+
 - name: Decide whether the home may be removed
   ansible.builtin.set_fact:
     users_home_removable: >-
@@ -59,16 +75,28 @@
       and users_home_stat.stat.exists
       and users_home_stat.stat.isdir
       and not users_home_stat.stat.islnk
-      and users_home_stat.stat.uid | string == users_uid) | bool }}
+      and users_home_stat.stat.uid | string == users_uid
+      and users_mounts.stdout is not search(users_mounted_in_home, ignorecase=true)) | bool }}
+  vars:
+    users_mounted_in_home: " on (/System/Volumes/Data)?/Users/{{ users_name | regex_escape }}(/.*)? [(]"
 
 - name: Warn about a kept home directory
   ansible.builtin.debug:
-    msg: "WARNING: keeping home of {{ users_name }} at '{{ users_home_path }}': not a real directory at /Users/{{ users_name }} owned by the account"
+    msg: >-
+      WARNING: keeping home of {{ users_name }} at '{{ users_home_path }}':
+      not a real directory at /Users/{{ users_name }} owned by the account,
+      or a disk is mounted in it
   when: >-
     not users_absent_keep_home and not users_home_removable and users_home_path | length > 0
     and (users_home_path != '/Users/' ~ users_name or users_home_stat.stat.exists)
 
 # dscl -delete leaves group memberships behind; a later account with the same name would inherit them.
+- name: Remove the GeneratedUID of the account from its groups
+  ansible.builtin.command:
+    argv: [dscl, ., -delete, "/Groups/{{ item }}", GroupMembers, "{{ users_guid }}"]
+  loop: "{{ users_group_ids }}"
+  changed_when: true
+
 - name: Remove the account from its groups
   ansible.builtin.command:
     argv: [dseditgroup, -o, edit, -d, "{{ users_name }}", -t, user, "{{ item }}"]
