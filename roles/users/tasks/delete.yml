@@ -73,7 +73,8 @@
 
 # Its processes would lose their home and run on under a number that macOS can give to a new account.
 - name: Look for processes of the account
-  ansible.builtin.command: pgrep -U {{ users_uid }}
+  ansible.builtin.command: pgrep {{ item }} {{ users_uid }}
+  loop: [-U, -u]
   register: users_running
   changed_when: false
   failed_when: false
@@ -82,9 +83,10 @@
 - name: Refuse an account that is in use
   ansible.builtin.fail:
     msg: >-
-      Refusing to delete {{ users_name }}: it is logged in or something runs under it (pgrep exit code {{ users_running.rc }}, 1 would be nothing),
+      Refusing to delete {{ users_name }}: it is logged in or something runs under it
+      (pgrep exit codes {{ users_running.results | map(attribute='rc') | join(' and ') }}, 1 would be nothing),
       log it out or restart the Mac
-  when: users_running.rc != 1
+  when: users_running.results | rejectattr('rc', 'equalto', 1) | list | length > 0
 
 # Only the account's own, real directory is removed; anything else is kept.
 - name: Stat the home directory
