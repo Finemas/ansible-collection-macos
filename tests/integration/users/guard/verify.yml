@@ -14,7 +14,7 @@
       ansible.builtin.command: cat /var/tmp/finemas-users-guard-{{ item }}
       register: stored
       changed_when: false
-      loop: [accounts.msg, absent.msg, before.txt, guarded-accounts.msg, guarded-absent.msg, unlocks.msg, unknown.msg]
+      loop: [accounts.msg, absent.msg, before.txt, guarded-accounts.msg, guarded-absent.msg, unlocks.msg, unknown.msg, nameless.msg, system.msg]
 
     - name: Check connection user admin membership
       ansible.builtin.command: dseditgroup -o checkmember -m {{ conn.stdout }} admin
@@ -22,12 +22,13 @@
       changed_when: false
       failed_when: false
 
-    - name: Look up keeper
+    - name: Look up keeper and daemon
       ansible.builtin.command: "{{ item }}"
       loop:
         - dscl . -read /Users/keeper UniqueID
         - dseditgroup -o checkmember -m keeper admin
         - ls -d /Users/keeper
+        - dscl . -read /Users/daemon UniqueID
       changed_when: false
 
     - name: Assert refusals and unchanged membership
@@ -40,4 +41,6 @@
           - stored.results[4].stdout == 'Refusing to delete guarded account guardian'
           - "stored.results[5].stdout is match('Refusing to delete keeper: it holds a SecureToken')"
           - "stored.results[6].stdout is match('Refusing to delete keeper: cannot list APFS cryptographic users')"
+          - "stored.results[7].stdout is match('Refusing .* not a name of an account')"
+          - "stored.results[8].stdout is match('Refusing to delete daemon: it belongs to the system')"
         quiet: true

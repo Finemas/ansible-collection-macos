@@ -133,9 +133,16 @@
       changed_when: false
       when: users_keeper.rc != 0
 
-    - name: Try to delete an account that can, or perhaps can, unlock the disk
+    # One that can unlock the disk, one that perhaps can, one without a name and one of the system.
+    - name: Try to delete accounts that have to stay
       ansible.builtin.include_tasks: refuse.yml
-      loop: "{{ {'unlocks': 'dscl . -read /Users/keeper GeneratedUID', 'unknown': 'exit 1'} | dict2items }}"
+      vars:
+        cases:
+          unlocks: {absent: keeper, diskutil: dscl . -read /Users/keeper GeneratedUID}
+          unknown: {absent: keeper, diskutil: exit 1}
+          nameless: {absent: "", diskutil: "true"}
+          system: {absent: daemon, diskutil: "true"}
+      loop: "{{ cases | dict2items }}"
       loop_control:
         loop_var: case
         label: "{{ case.key }}"

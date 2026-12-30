@@ -1,6 +1,6 @@
 ---
 - name: Read the account record to delete
-  ansible.builtin.command: dscl . -read /Users/{{ users_name }} UniqueID GeneratedUID NFSHomeDirectory
+  ansible.builtin.command: dscl . -read /Users/{{ users_name }} RecordName UniqueID GeneratedUID NFSHomeDirectory
   register: users_record
   changed_when: false
   check_mode: false
@@ -20,9 +20,21 @@
 
 - name: Set deletion facts
   ansible.builtin.set_fact:
+    users_record_names: "{{ users_record.stdout | regex_findall('(?m)^RecordName:(.*(?:\\n .*)*)') | first | default('') | lower | split }}"
     users_uid: "{{ users_record.stdout | regex_findall('(?m)^UniqueID: (\\S+)') | first | default('') }}"
     users_guid: "{{ users_record.stdout | regex_findall('(?m)^GeneratedUID: (\\S+)') | first | default('') }}"
     users_home_path: "{{ users_record.stdout | regex_findall('(?m)^NFSHomeDirectory:[ \\t]*(?:\\n[ \\t]*)?(.*)$') | first | default('') }}"
+
+- name: Refuse accounts of the system
+  ansible.builtin.fail:
+    msg: "Refusing to delete {{ users_name }}: it belongs to the system (UID '{{ users_uid }}', users_uid_min is {{ users_uid_min }})"
+  when: users_uid | int < users_uid_min
+
+# The record knows all names of the account, in the case macOS keeps them.
+- name: Refuse a guarded account written in another way
+  ansible.builtin.fail:
+    msg: "Refusing to delete {{ users_name }}: it is the guarded account {{ users_record_names | first }}"
+  when: users_record_names | intersect(users_guarded | map('lower')) | length > 0
 
 # A group holds an account by its name, by its GeneratedUID, or by both.
 - name: List groups of the account to delete

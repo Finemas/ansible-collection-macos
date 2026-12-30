@@ -32,7 +32,8 @@ argument_specs:
         elements: str
         default: []
         description: >-
-          Accounts to delete (record removed with C(dscl), group memberships cleared). Not the connection user or a guarded account.
+          Accounts to delete (record removed with C(dscl), group memberships cleared). Not the connection user, a guarded account
+          or one with a UID below O(users_uid_min).
           An account holding a SecureToken is refused untouched with the message "Refusing to delete <name>: it holds a SecureToken
           (remove it with sysadminctl -secureTokenOff first)".
       users_ignore:
