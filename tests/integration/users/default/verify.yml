@@ -32,6 +32,7 @@
     - name: Try who opens which account
       ansible.builtin.command:
         argv: [dscl, ., -authonly, "{{ item.name }}", "{{ item.password }}"]
+        expand_argument_vars: false # $HOME is a part of the password
       loop:
         - {name: alice, password: "Own-Pass one $HOME 100% -two #three; *"}
         - {name: dora, password: Own-Pass-dora}

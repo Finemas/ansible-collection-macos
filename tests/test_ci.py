@@ -38,23 +38,25 @@ class Scenarios(unittest.TestCase):
             self.assertEqual(self.matrix(tmp), [{"role": "brew", "scenarios": "a"}, {"role": "brew", "scenarios": "b"}, {"role": "users", "scenarios": "a b"}])
 
     def run_on_a_mac(self, broken=""):
-        """Runs the scenarios `a b c` with a pretended tests/run.sh; returns whether it is green and what was started."""
+        """Runs the scenarios `a b c` with a pretended tests/run.sh; returns whether it is green, what was started and what it said."""
         step = next(step for step in JOBS["integration"]["steps"] if "tests/run.sh" in step.get("run", ""))
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "tests").mkdir()
-            (root / "tests/run.sh").write_text(f'#!/bin/bash\necho "$*" >>"{root}/calls"\n[ "$2" != "{broken}" ]\n')
+            (root / "tests/run.sh").write_text(f'#!/bin/bash\necho "$*" >>"{root}/calls"\n[ "$2" = "{broken}" ] && echo "fatal: reason of $2"\nseq 100\n[ "$2" != "{broken}" ]\n')
             (root / "tests/run.sh").chmod(0o755)
             job = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=root, capture_output=True, text=True,
-                                 env={"PATH": "/usr/bin:/bin", "ROLE": "users", "SCENARIOS": "a b c"})
-            return job.returncode == 0, (root / "calls").read_text().splitlines()
+                                 env={"PATH": "/usr/bin:/bin", "ROLE": "users", "SCENARIOS": "a b c", "RUNNER_TEMP": tmp})
+            return job.returncode == 0, (root / "calls").read_text().splitlines(), job.stdout
 
     def test_a_failed_scenario_is_red_and_the_others_still_run(self):
         calls = [f"users {name} --inventory localhost" for name in "abc"]
-        self.assertEqual(self.run_on_a_mac(), (True, calls))
+        self.assertEqual(self.run_on_a_mac()[:2], (True, calls))
         for broken in "abc":
             with self.subTest(broken=broken):
-                self.assertEqual(self.run_on_a_mac(broken), (False, calls))
+                green, started, said = self.run_on_a_mac(broken)
+                self.assertEqual((green, started), (False, calls))
+                self.assertIn(f"fatal: reason of {broken}", said.splitlines()[-20:])  # the other scenarios would bury it
 
 
 if __name__ == "__main__":

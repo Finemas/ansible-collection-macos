@@ -113,12 +113,18 @@ jobs:
       - name: Install tooling
         run: pip install ansible==14.7.0 # brings community.general 13 too
       - run: |
+          set -o pipefail
           read -ra scenarios <<<"$SCENARIOS"
           failed=()
           for scenario in "${scenarios[@]}"; do
-            tests/run.sh "$ROLE" "$scenario" --inventory localhost || failed+=("$scenario")
+            tests/run.sh "$ROLE" "$scenario" --inventory localhost 2>&1 | tee "$RUNNER_TEMP/$scenario.log" || failed+=("$scenario")
           done
-          [ "${#failed[@]}" = 0 ] || { echo "Failed: ${failed[*]}" >&2; exit 1; }
+          [ "${#failed[@]}" != 0 ] || exit 0
+          for scenario in "${failed[@]}"; do # once more at the end, the other scenarios would bury it
+            echo "== Failed: $scenario"
+            grep -E -B 1 "^(fatal|failed|ERROR|Idempotence|localhost +:)" "$RUNNER_TEMP/$scenario.log" | tail -n 15 || true
+          done
+          exit 1
         env: # names of folders in a merge request, so never straight into the command
           ROLE: ${{ matrix.role }}
           SCENARIOS: ${{ matrix.scenarios }}
