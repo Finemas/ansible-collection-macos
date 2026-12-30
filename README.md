@@ -36,7 +36,7 @@ ansible-galaxy collection install -r requirements.yml
 tests/run.sh <role> [scenario] [--inventory localhost|vm]
 ```
 
-Runs `tests/integration/<role>/<scenario>/converge.yml` twice (the second run must report `changed=0`), then `verify.yml`. `tests/vm.sh up|down` manages a disposable [Tart](https://tart.run) macOS VM for the `vm` inventory.
+Runs `tests/integration/<role>/<scenario>/converge.yml` twice (the second run must report `changed=0`), then `verify.yml`. `tests/vm.sh up|down` manages a disposable [Tart](https://tart.run) macOS VM for the `vm` inventory. The scenarios create and delete accounts and programs, so run them only on a Mac you can throw away.
 
 In CI the scenarios of a role run one after another on one Mac. A scenario that installs or removes the same things as another one gets its own with an empty file `own-mac`; CI leaves out one with `vm-only`: run it by hand with `--inventory vm`.
 

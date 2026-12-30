@@ -113,3 +113,24 @@
             content: "{{ ansible_failed_result.msg }}"
             dest: /var/tmp/finemas-users-guard-guarded-absent.msg
             mode: "0644"
+
+    - name: Look up fixture account keeper
+      ansible.builtin.command: dscl . -read /Users/keeper UniqueID
+      register: users_keeper
+      changed_when: false
+      failed_when: false
+
+    - name: Create fixture account keeper
+      ansible.builtin.user:
+        name: keeper
+        password: Test-Pass-1
+      no_log: true
+      changed_when: false
+      when: users_keeper.rc != 0
+
+    - name: Try to delete an account that can, or perhaps can, unlock the disk
+      ansible.builtin.include_tasks: refuse.yml
+      loop: "{{ {'unlocks': 'dscl . -read /Users/keeper GeneratedUID', 'unknown': 'exit 1'} | dict2items }}"
+      loop_control:
+        loop_var: case
+        label: "{{ case.key }}"
