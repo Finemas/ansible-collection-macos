@@ -128,6 +128,11 @@
       changed_when: false
       when: users_keeper.rc != 0
 
+    - name: Make keeper an admin
+      ansible.builtin.command: dseditgroup -o edit -a keeper -t user admin
+      changed_when: false
+      when: users_keeper.rc != 0
+
     - name: Try to delete an account that can, or perhaps can, unlock the disk
       ansible.builtin.include_tasks: refuse.yml
       loop: "{{ {'unlocks': 'dscl . -read /Users/keeper GeneratedUID', 'unknown': 'exit 1'} | dict2items }}"

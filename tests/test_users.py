@@ -10,18 +10,29 @@ from ansible.template import Templar, trust_as_template
 init_plugin_loader()
 DELETE = yaml.safe_load((pathlib.Path(__file__).resolve().parent.parent / "roles/users/tasks/delete.yml").read_text())
 MEMBERS = "GroupMembership = (\n    root,\n    bob\n)\n"
+IDS = 'GroupMembers = (\n    "AAAA-1111"\n)\n'
 
 
 def value(text, **var):
     return Templar(loader=DataLoader(), variables=var).template(trust_as_template(text))
 
 
+def fact(name, **var):
+    return value(next(task["ansible.builtin.set_fact"][name] for task in DELETE if name in task.get("ansible.builtin.set_fact", {})), **var)
+
+
+def place(text):
+    return next(i for i, task in enumerate(DELETE) if text in str(task))
+
+
 class Groups(unittest.TestCase):
     """The groups a deleted account leaves. One that is missed would be inherited by a later account of the same name."""
 
+    def found(self, by_name, by_id=""):
+        return {"results": [{"stdout": by_name}, {"stdout": by_id}]}
+
     def names(self, output):
-        text = next(task["ansible.builtin.set_fact"]["users_group_names"] for task in DELETE if "users_group_names" in str(task.get("ansible.builtin.set_fact")))
-        return value(text, users_groups={"stdout": output, "stdout_lines": output.splitlines()})
+        return fact("users_group_names", users_groups=self.found(output))
 
     def test_the_name_ends_at_a_tab_or_at_spaces(self):
         for gap in ("\t\t", "\t", " ", "              "):
@@ -34,17 +45,46 @@ class Groups(unittest.TestCase):
     def test_no_group(self):
         self.assertEqual(self.names(""), [])
 
+    def test_a_group_can_hold_the_account_only_by_its_id(self):
+        groups = self.found("", f"Old Friends\t\t{IDS}")
+        self.assertEqual(fact("users_group_names", users_groups=groups), [])
+        self.assertEqual(fact("users_group_ids", users_groups=groups), ["Old Friends"])
+
+    def test_an_account_without_an_id(self):
+        self.assertEqual(fact("users_group_ids", users_groups={"results": [{"stdout": ""}]}), [])
+
     def test_stops_when_it_cannot_read_them(self):
-        stop = next(task["when"] for task in DELETE if "cannot read the groups" in str(task.get("ansible.builtin.fail")))
-        for output, names, stops in (("something new\n", [], True), ("", [], False), (f"admin\t\t{MEMBERS}", ["admin"], False)):
-            with self.subTest(output=output):
-                self.assertEqual(value("{{ " + stop + " }}", users_groups={"stdout": output}, users_group_names=names), stops)
-        first_change = next(i for i, task in enumerate(DELETE) if task.get("changed_when") is True)
-        self.assertLess(next(i for i, task in enumerate(DELETE) if "cannot read the groups" in str(task)), first_change)
+        stop = DELETE[place("cannot read the groups")]["when"]
+        good, odd = f"admin\t\t{MEMBERS}", "something new\n"
+        for by_name, by_id, stops in ((odd, "", True), ("", odd, True), (good, odd, True), ("", "", False), (good, f"admin\t\t{IDS}", False)):
+            with self.subTest(by_name=by_name, by_id=by_id):
+                groups = self.found(by_name, by_id)
+                names = {name: fact(name, users_groups=groups) for name in ("users_group_names", "users_group_ids")}
+                self.assertEqual(value("{{ " + stop + " }}", users_groups=groups, **names), stops)
+        self.assertLess(place("cannot read the groups"), next(i for i, task in enumerate(DELETE) if task.get("changed_when") is True))
 
     def test_the_name_is_one_argument(self):
-        leave = next(task for task in DELETE if "dseditgroup" in str(task))
-        self.assertEqual(leave["ansible.builtin.command"]["argv"][-1], "{{ item }}")
+        self.assertEqual(DELETE[place("dseditgroup")]["ansible.builtin.command"]["argv"][-1], "{{ item }}")
+        self.assertIn("/Groups/{{ item }}", DELETE[place("'/Groups/")]["ansible.builtin.command"]["argv"])
+
+
+class Home(unittest.TestCase):
+    """Removing a home goes through everything in it, also through another disk mounted there."""
+
+    def removable(self, mounts):
+        stat = {"exists": True, "isdir": True, "islnk": False, "uid": 555}
+        pattern = value(DELETE[place("users_home_removable")]["vars"]["users_mounted_in_home"], users_name="bob")
+        return fact("users_home_removable", users_mounted_in_home=pattern, users_name="bob", users_uid="555", users_home_path="/Users/bob", users_home_stat={"stat": stat}, users_mounts={"stdout": mounts})
+
+    def test_a_mounted_disk_keeps_it(self):
+        for path in ("/Users/bob", "/Users/bob/disk", "/Users/bob/My (old) disk", "/System/Volumes/Data/Users/bob/disk", "/users/Bob"):
+            with self.subTest(path=path):
+                self.assertFalse(self.removable(f"/dev/disk3s1 on / (apfs, local)\n/dev/disk9s1 on {path} (apfs, local)\n"))
+
+    def test_disks_elsewhere_do_not(self):
+        for path in ("/Volumes/bob", "/Users/bobby", "/Users/alice/Users/bob"):
+            with self.subTest(path=path):
+                self.assertTrue(self.removable(f"/dev/disk9s1 on {path} (apfs, local)\n"))
 
 
 if __name__ == "__main__":
