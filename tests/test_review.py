@@ -107,6 +107,13 @@ class Token(unittest.TestCase):
         self.assertIn("github.event_name", WORKFLOWS["review.yml"]["concurrency"]["group"])
 
     def test_the_change_cannot_hide_its_lines(self):
+        for name, attributes, start in (("attributes", "* -diff\n", b""), ("zero character", "", b"# \0\n")):  # git takes both for a binary file
+            with self.subTest(name):
+                diff = self.read_by_the_agent(attributes, start + b"a dangerous line\n")
+                self.assertIn("+a dangerous line", diff)
+                self.assertNotIn("\0", diff)  # the agent might refuse to open it
+
+    def read_by_the_agent(self, attributes, content):
         step = next(step for step in self.job["steps"] if "change.diff" in step.get("run", "") and "claude" not in step["run"])
         with tempfile.TemporaryDirectory() as tmp:
             change = pathlib.Path(tmp) / "change"
@@ -114,14 +121,14 @@ class Token(unittest.TestCase):
             subprocess.run(["git", "init", "-q", str(change)], check=True)
             subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
             base = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-            (change / ".gitattributes").write_text("* -diff\n")
-            (change / "role.yml").write_text("a dangerous line\n")
+            (change / ".gitattributes").write_text(attributes)
+            (change / "role.yml").write_bytes(content)
             subprocess.run([*git, "add", "-A"], check=True)
             subprocess.run([*git, "commit", "-q", "-m", "change"], check=True)
             (pathlib.Path(tmp) / "request.json").write_text(json.dumps({"user": {"login": "stranger"}, "title": "T", "body": None}))
             subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], check=True, cwd=tmp,
                            env={"PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": tmp, "RUNNER_TEMP": tmp, "BASE": base})
-            self.assertIn("+a dangerous line", (pathlib.Path(tmp) / "change.diff").read_text())
+            return (pathlib.Path(tmp) / "change.diff").read_text()
 
     def find(self, number, author="o", repo="o/r"):
         step = next(step for step in self.job["steps"] if step.get("id") == "request")
