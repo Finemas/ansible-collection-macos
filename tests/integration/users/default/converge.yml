@@ -62,6 +62,26 @@
       changed_when: false
       when: users_faye.rc != 0
 
+    - name: Look up fixture account gwen
+      ansible.builtin.command: dscl . -read /Users/gwen UniqueID
+      register: users_gwen
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Create fixture account gwen
+      ansible.builtin.user:
+        name: gwen
+        password: Test-Pass-1
+      no_log: true
+      changed_when: false
+      when: users_gwen.rc != 0
+
+    - name: Let everybody into the home of gwen by its access list
+      ansible.builtin.command: chmod +a 'group:everyone allow list,search' /Users/gwen # noqa: command-instead-of-module
+      changed_when: false
+      when: users_gwen.rc != 0
+
     - name: Apply role
       ansible.builtin.include_role:
         name: finemas.macos.users
@@ -79,6 +99,7 @@
             private_home: false
           - name: erin
           - name: faye
+          - name: gwen
         users_ignore: "{{ users_recorded.stdout_lines }}"
 
     - name: Stop watching

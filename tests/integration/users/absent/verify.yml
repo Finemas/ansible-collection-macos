@@ -64,13 +64,25 @@
         path: /Users/hugo
       register: hugo_home
 
+    - name: Look up ivy
+      ansible.builtin.command: dscl . -read /Users/ivy UniqueID
+      register: ivy
+      changed_when: false
+      failed_when: false
+
+    - name: Let jack look into the own home, which is in the one of ivy
+      ansible.builtin.command: ls /Users/ivy/jack
+      become: true
+      become_user: jack
+      changed_when: false
+
     - name: Read who the fixture group holds by GeneratedUID
       ansible.builtin.command: dscl . -read /Groups/finemastest GroupMembers
       register: members
       changed_when: false
       failed_when: false
 
-    # The homes that stay: bob asked for it, dave has a decoy, gina a disk in it, the one of hugo belongs to root.
+    # The homes that stay: bob asked for it, dave has a decoy, gina a disk in it, the one of hugo belongs to root, jack lives in the one of ivy.
     - name: Assert all are gone, bob from every group too, and only the home of carl
       ansible.builtin.assert:
         that:
@@ -87,6 +99,7 @@
           - gina_home.stat.uid == 0 and gina_home.stat.mode == '0700'
           - hugo.rc != 0
           - hugo_home.stat.exists
+          - ivy.rc != 0
           - members.stdout is not search('[0-9A-F]{8}-')
         quiet: true
 

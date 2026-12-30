@@ -50,6 +50,14 @@
       changed_when: false
       failed_when: false
 
+    - name: Let dora look into the home of gwen
+      ansible.builtin.command: ls /Users/gwen
+      become: true
+      become_user: dora
+      register: peek_access
+      changed_when: false
+      failed_when: false
+
     - name: Look up modes of the homes
       ansible.builtin.command: stat -f '%Lp %Su' /Users/alice /Users/dora /var/empty
       register: homes
@@ -72,6 +80,7 @@
           - opened.results[2].rc == 0
           - opened.results[3].rc != 0
           - peek.rc != 0
+          - peek_access.rc != 0
           - homes.stdout_lines[0] == '700 alice'
           - homes.stdout_lines[1] != '700 dora'
           - homes.stdout_lines[2] == '755 root'

@@ -138,6 +138,14 @@
       changed_when: false
       when: users_keeper.rc != 0
 
+    - name: Let something run under keeper
+      ansible.builtin.command: sleep 300
+      become: true
+      become_user: keeper
+      async: 300
+      poll: 0
+      changed_when: false
+
     - name: Create a home that belongs to no account
       ansible.builtin.file:
         path: /Users/harry
@@ -162,6 +170,7 @@
           alias-declared: {accounts: [{name: keeper-alias, admin: true}], diskutil: "{{ no_token }}"}
           admin-text: {accounts: [{name: keeper, admin: "false"}], guard: [keeper], diskutil: "{{ no_token }}"}
           only-root: {absent: [keeper], user: root, diskutil: "{{ no_token }}"}
+          in-use: {absent: [keeper], diskutil: "{{ no_token }}"}
           password: {accounts: [{name: frank}], passwords: {frank: Test\Pass-1}, diskutil: "{{ no_token }}"}
           old-home: {accounts: [{name: harry}], passwords: {harry: Test-Pass-1}, diskutil: "{{ no_token }}"}
       loop: "{{ cases | dict2items }}"

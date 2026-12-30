@@ -175,14 +175,25 @@ class Groups(unittest.TestCase):
         self.assertIn("/Groups/{{ item }}", DELETE[place("'/Groups/")]["ansible.builtin.command"]["argv"])
 
 
+class InUse(unittest.TestCase):
+    def test_only_an_account_without_processes_is_deleted(self):
+        at = place("it is logged in or something runs under it")
+        self.assertLess(place("pgrep"), at)
+        self.assertLess(at, place("Remove the GeneratedUID"))
+        for code, stops in ((0, True), (1, False), (2, True), (3, True)):  # 2 and 3: pgrep could not find out
+            with self.subTest(code=code):
+                self.assertEqual(value("{{ " + DELETE[at]["when"] + " }}", users_running={"rc": code}), stops)
+
+
 class Home(unittest.TestCase):
     """Removing a home goes through everything in it, also through another disk mounted there."""
 
-    def removable(self, mounts, root="/dev/disk3s1 on / (apfs, local)\n", **other):
+    def removable(self, mounts, root="/dev/disk3s1 on / (apfs, local)\n", homes="alice  /Users/alice", **other):
         mounts, stat = root + mounts, {"exists": True, "isdir": True, "islnk": False, "uid": 555} | other
         pattern = value(DELETE[place("users_mounted_in_home")]["vars"]["users_mounted_in_home"], users_name="bob")
         disk = value(DELETE[place("users_home_is_a_disk")]["vars"]["users_home_is_a_disk"], users_name="bob")
-        self.own = fact("users_home_own", users_home_is_a_disk=disk, users_name="bob", users_uid="555", users_home_path="/Users/bob", users_home_stat={"stat": stat}, users_mounts={"stdout": mounts})
+        inside = value(DELETE[place("users_home_of_others")]["vars"]["users_home_of_others"], users_name="bob")
+        self.own = fact("users_home_own", users_home_is_a_disk=disk, users_home_of_others=inside, users_homes_all={"stdout": f"bob  /Users/bob\n{homes}\n"}, users_name="bob", users_uid="555", users_home_path="/Users/bob", users_home_stat={"stat": stat}, users_mounts={"stdout": mounts})
         return fact("users_home_removable", users_mounted_in_home=pattern, users_home_own=self.own, users_mounts={"stdout": mounts})
 
     def test_a_kept_home_goes_to_root(self):
@@ -197,6 +208,22 @@ class Home(unittest.TestCase):
             with self.subTest(keep=keep, mounts=mounts, other=other):
                 removable = self.removable(mounts, **other)
                 self.assertEqual(value("{{ " + DELETE[at]["when"] + " }}", users_absent_keep_home=keep, users_home_own=self.own, users_home_removable=removable), closes)
+
+    def test_somebody_else_lives_in_it(self):
+        for homes, stays in (("alice  /Users/bob/alice", True), ("alice  /users/Bob/alice", True), ("alice  /Users/bobby/alice", False), ("alice  /Users/alice/Users/bob/x", False)):
+            with self.subTest(homes=homes):
+                self.assertEqual(self.removable("", homes=homes), not stays)
+                self.assertEqual(self.own, not stays)  # root would close it for the other one too
+
+    def test_says_which_home_stays_open(self):
+        task = DELETE[place("WARNING")]
+        disk = "/dev/disk9s1 on /Users/bob/disk (apfs, local)\n"
+        for keep, path, mounts, other, warns in ((True, "/Users/bob", "", {}, False), (False, "/Users/bob", "", {}, False), (False, "/Users/bob", disk, {}, True), (True, "/Users/bob", disk, {}, False),
+                                                 (True, "/Users/bob", "", {"uid": 0}, True), (True, "/Users/bob", "", {"exists": False}, False), (True, "/Users/old", "", {}, True), (True, "", "", {}, False)):
+            with self.subTest(keep=keep, path=path, mounts=mounts, other=other):
+                removable = self.removable(mounts, **other) and path == "/Users/bob"
+                names = {"users_name": "bob", "users_home_path": path, "users_home_own": self.own and path == "/Users/bob", "users_home_removable": removable, "users_absent_keep_home": keep}
+                self.assertEqual(value("{{ " + task["when"] + " }}", users_home_stat={"stat": {"exists": True} | other}, **names), warns)
 
     def test_a_mounted_disk_keeps_it(self):
         for path in ("/Users/bob", "/Users/bob/disk", "/Users/bob/My (old) disk", "/System/Volumes/Data/Users/bob/disk", "/users/Bob"):
@@ -261,6 +288,15 @@ class Hidden(unittest.TestCase):
 
 
 class Homes(unittest.TestCase):
+    def test_an_access_list_that_lets_somebody_in(self):
+        """It opens the home whatever the mode says. What macOS puts there itself only forbids."""
+        own = "drwx------+ 5 bob  staff  160 Dec 30 18:00 /Users/bob\n"
+        for entries, opened in (("", False), (" 0: group:everyone deny delete\n", False), (" 0: group:everyone deny delete\n 1: user:alice allow list,search\n", True),
+                                (" 0: user:alice inherited allow list\n", True)):
+            with self.subTest(entries=entries):
+                found = fact("users_homes_opened", MAIN, users_homes_access={"results": [{"stdout": own + entries, "item": "home"}, {"skipped": True, "item": "other"}]})
+                self.assertEqual(found, ["home"] if opened else [])
+
     def test_an_account_without_a_home_is_left_alone(self):
         look = next(task for task in MAIN if task["name"] == "Look up which homes exist")
         homes = [{"item": {"name": "bob"}, "stdout": "NFSHomeDirectory: /Users/bob"}, {"item": {"name": "erin"}, "stdout": ""}]

@@ -315,6 +315,45 @@
     - item.item.item.private_home | default(true) | bool
     - item.stat.pw_name | default('') == item.item.item.name
 
+# An entry in the access list opens a home whatever its mode says.
+- name: Look up access lists of the homes
+  ansible.builtin.command:
+    argv: [ls, -lde, "{{ item.item.stdout.split(':', 1)[1] | trim }}"]
+  loop: "{{ users_homes_found.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item.item.name }}"
+  register: users_homes_access
+  changed_when: false
+  check_mode: false
+  when:
+    - item.item.item.private_home | default(true) | bool
+    - item.stat.pw_name | default('') == item.item.item.name
+
+- name: Collect homes with an access list that lets somebody in
+  ansible.builtin.set_fact:
+    users_homes_opened: >-
+      {{ users_homes_access.results | selectattr('stdout', 'defined')
+      | selectattr('stdout', 'search', '\n *[0-9]+: .* allow ') | map(attribute='item') | list }}
+
+- name: Remove access lists that let somebody in
+  ansible.builtin.command:
+    argv: [chmod, -N, "{{ item.item.stdout.split(':', 1)[1] | trim }}"]
+  become: true
+  become_user: "{{ item.item.item.name }}"
+  loop: "{{ users_homes_opened }}"
+  loop_control:
+    label: "{{ item.item.item.name }}"
+  changed_when: true
+
+- name: Report pending access lists (check mode)
+  ansible.builtin.command: /usr/bin/true
+  loop: "{{ users_homes_opened }}"
+  loop_control:
+    label: "{{ item.item.item.name }}"
+  check_mode: false
+  changed_when: true
+  when: ansible_check_mode
+
 - name: Warn about homes of somebody else
   ansible.builtin.debug:
     msg: "WARNING: the home of {{ item.item.item.name }} is left as it is, it does not belong to the account"
