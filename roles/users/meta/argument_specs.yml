@@ -8,7 +8,7 @@ argument_specs:
         elements: dict
         default: []
         description: >-
-          Declared accounts. Missing ones are created with C(users_initial_password); existing ones are reconciled.
+          Declared accounts. Missing ones are created with their password from C(users_passwords); existing ones are reconciled.
           Created accounts get no secure token (FileVault unlock) in 0.1.
         options:
           name:
@@ -23,6 +23,12 @@ argument_specs:
             type: bool
             default: false
             description: Hide the account from the login window.
+          private_home:
+            type: bool
+            default: true
+            description: >-
+              Nobody else can look into the home (mode C(0700)). Use C(false) for an account that shares its C(~/Public);
+              the mode then stays as it is.
           ssh_authorized_keys:
             type: list
             elements: str
@@ -53,10 +59,14 @@ argument_specs:
           Keep the home directory of deleted accounts. When false, the home is removed only if it is exactly C(/Users/<name>),
           a real directory (not a symlink) owned by the account, with no disk mounted in it; anything else is kept with a warning.
           A kept home still belongs to the number (UID) of the deleted account, and a later new account can get the same number.
-      users_initial_password:
-        type: str
+      users_passwords:
+        type: dict
         no_log: true
-        description: Password for accounts the role has to create. Needed only then; never changed on existing accounts.
+        default: {}
+        description: >-
+          Password of each account the role has to create, by its name. Needed only then; an account that has a password keeps it.
+          Not empty, without quotes, backslashes, tabs and new lines: C(dscl) would store another one, so the role refuses them.
+          An account is not created when C(/Users/<name>) exists: it would get the files and keys of somebody else.
       users_autologin:
         type: str
         default: ""

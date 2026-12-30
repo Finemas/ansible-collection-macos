@@ -22,6 +22,7 @@
       vars:
         users_connection_user: "{{ case.value.user | default(users_conn.stdout) }}"
         users_accounts: "{{ case.value.accounts | default([]) }}"
+        users_passwords: "{{ case.value.passwords | default({}) }}"
         users_absent: "{{ case.value.absent | default([]) }}"
         users_guard_accounts: "{{ case.value.guard | default([]) }}"
         users_absent_keep_home: false

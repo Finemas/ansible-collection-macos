@@ -138,19 +138,94 @@
 
 - name: Require a password for missing accounts
   ansible.builtin.fail:
-    msg: "Account {{ users_missing | map(attribute='name') | first }} is missing; run push with users_initial_password"
-  when: users_missing | length > 0 and users_initial_password is not defined
+    msg: "Account {{ without | first }} is missing; run push with its password in users_passwords"
+  vars:
+    without: "{{ users_missing | map(attribute='name') | difference(users_passwords.keys()) }}"
+  when: without | length > 0
+
+# dscl ends a word at every quote, drops backslashes and takes a new line for its next command.
+- name: Refuse passwords that dscl would read as another one
+  ansible.builtin.fail:
+    msg: >-
+      The password of {{ users_passwords_refused | join(', ') }} cannot be used: it has to be a text (a number only in quotes), not empty,
+      without quotes, backslashes, tabs and new lines
+  vars:
+    users_passwords_pattern: '^[^''"\\\x00-\x1f\x7f]+\Z'
+    users_passwords_refused: >-
+      {{ users_passwords.keys() | difference(users_passwords | dict2items | rejectattr('value', 'number') | rejectattr('value', 'none')
+      | selectattr('value', 'match', users_passwords_pattern) | map(attribute='key')) }}
+  when: users_passwords_refused | length > 0
+
+# The user module would give the old files to the new account, with the keys that open it.
+- name: Look up homes left by other accounts
+  ansible.builtin.stat:
+    path: /Users/{{ item.name }}
+  loop: "{{ users_missing }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: users_old_homes
+
+- name: Refuse to create an account over an old home
+  ansible.builtin.fail:
+    msg: "Refusing to create {{ users_over_home | first }}: /Users/{{ users_over_home | first }} exists, move it away first"
+  vars:
+    users_over_home: "{{ users_old_homes.results | selectattr('stat.exists') | map(attribute='item.name') | list }}"
+  when: users_over_home | length > 0
 
 - name: Create missing accounts
   ansible.builtin.user:
     name: "{{ item.name }}"
-    password: "{{ users_initial_password }}"
     hidden: "{{ item.hidden | default(false) | bool }}"
     shell: /bin/zsh
   loop: "{{ users_missing }}"
   loop_control:
     label: "{{ item.name }}"
+
+# A new account has "*" here, one that was never finished has nothing. Read on every run, so a run that broke is made up for.
+- name: Look up accounts without a password
+  ansible.builtin.command: dscl . -read /Users/{{ item.name }} Password
+  loop: "{{ users_live | selectattr('name', 'in', users_passwords) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: users_password_set
+  changed_when: false
+  check_mode: false
+
+- name: Collect accounts without a password
+  ansible.builtin.set_fact:
+    users_without_password: >-
+      {{ users_password_set.results | selectattr('stdout', 'match', '(Password: [*])?\s*\Z') | map(attribute='item') | list }}
+
+# Through the input: everybody on the Mac sees the arguments of a command, and the user module puts the password there.
+- name: Set passwords
+  ansible.builtin.command:
+    cmd: dscl -q .
+    stdin: passwd /Users/{{ item.name }} "{{ users_passwords[item.name] }}"
+  loop: "{{ users_without_password }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: true
   no_log: true
+
+- name: Report pending passwords (check mode)
+  ansible.builtin.command: /usr/bin/true
+  loop: "{{ users_without_password }}"
+  loop_control:
+    label: "{{ item.name }}"
+  check_mode: false
+  changed_when: true
+  when: ansible_check_mode
+
+# dscl exits 0 on many failures when it reads its input.
+- name: Look up passwords that were not set
+  ansible.builtin.command: dscl . -read /Users/{{ item.name }} Password
+  loop: "{{ users_without_password }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: users_password_after
+  changed_when: false
+  failed_when: "users_password_after.stdout is match('(Password: [*])?\\s*\\Z')"
+  when: not ansible_check_mode
 
 - name: Check admin membership
   ansible.builtin.command: dseditgroup -o checkmember -m {{ item.name }} admin
@@ -209,14 +284,34 @@
 
 - name: Look up home directories
   ansible.builtin.command: dscl . -read /Users/{{ item.name }} NFSHomeDirectory
-  loop: "{{ users_live | selectattr('ssh_authorized_keys', 'defined') | list }}"
+  loop: "{{ users_live }}"
   loop_control:
     label: "{{ item.name }}"
   register: users_homes
   changed_when: false
   check_mode: false
 
+- name: Look up which homes exist
+  ansible.builtin.stat:
+    path: "{{ item.stdout.split(':', 1)[1] | trim }}"
+  loop: "{{ users_homes.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  register: users_homes_found
+
 # Run as the account itself: a symlink planted in its home then grants nothing beyond its own rights.
+- name: Close homes
+  ansible.builtin.file:
+    path: "{{ item.item.stdout.split(':', 1)[1] | trim }}"
+    state: directory
+    mode: "0700"
+  become: true
+  become_user: "{{ item.item.item.name }}"
+  loop: "{{ users_homes_found.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item.item.name }}"
+  when: item.item.item.private_home | default(true) | bool
+
 - name: Create .ssh directories
   ansible.builtin.file:
     path: "{{ item.stdout.split(':', 1)[1] | trim }}/.ssh"
@@ -227,6 +322,7 @@
   loop: "{{ users_homes.results }}"
   loop_control:
     label: "{{ item.item.name }}"
+  when: item.item.ssh_authorized_keys is defined
 
 - name: Write authorized_keys
   ansible.builtin.copy:
@@ -238,6 +334,7 @@
   loop: "{{ users_homes.results }}"
   loop_control:
     label: "{{ item.item.name }}"
+  when: item.item.ssh_authorized_keys is defined
 
 - name: Look up accounts to delete
   ansible.builtin.command: dscl . -read /Users/{{ item }} UniqueID

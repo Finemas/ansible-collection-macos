@@ -15,14 +15,57 @@
       changed_when: false
       check_mode: false
 
+    # Everybody on a Mac sees the arguments of all commands. The pattern is written so that it does not find itself.
+    - name: Watch the arguments of all commands for the passwords
+      ansible.builtin.shell: |
+        set -o pipefail
+        rm -f /var/tmp/finemas-users-watched
+        while [ ! -e /var/tmp/finemas-users-watched ]; do
+          ps -axww -o command= | awk '/Own-[P]ass/' >>/var/tmp/finemas-users-seen
+        done
+      args:
+        executable: /bin/bash
+      async: 600
+      poll: 0
+      changed_when: false
+      when: not ansible_check_mode
+
+    # A run that broke after creating an account leaves it like this.
+    - name: Look up fixture account erin
+      ansible.builtin.command: dscl . -read /Users/erin UniqueID
+      register: users_erin
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Create fixture account erin without a password and a home
+      ansible.builtin.user:
+        name: erin
+        create_home: false
+      changed_when: false
+      when: users_erin.rc != 0
+
     - name: Apply role
       ansible.builtin.include_role:
         name: finemas.macos.users
       vars:
-        users_initial_password: Test-Pass-1
+        users_passwords:
+          alice: "Own-Pass one $HOME 100% -two #three; *"
+          dora: Own-Pass-dora
+          erin: Own-Pass-erin
         users_accounts:
           - name: alice
             hidden: true
             ssh_authorized_keys:
               - ssh-ed25519 AAAATEST alice@test
+          - name: dora
+            private_home: false
+          - name: erin
         users_ignore: "{{ users_recorded.stdout_lines }}"
+
+    - name: Stop watching
+      ansible.builtin.file:
+        path: /var/tmp/finemas-users-watched
+        state: touch
+        mode: "0644"
+      changed_when: false

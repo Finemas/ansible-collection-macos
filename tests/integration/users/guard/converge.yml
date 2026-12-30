@@ -138,7 +138,12 @@
       changed_when: false
       when: users_keeper.rc != 0
 
-    # The verify playbook reads the messages in this order.
+    - name: Create a home that belongs to no account
+      ansible.builtin.file:
+        path: /Users/harry
+        state: directory
+        mode: "0755"
+
     - name: Try to take accounts and rights that have to stay
       ansible.builtin.include_tasks: refuse.yml
       vars:
@@ -157,6 +162,8 @@
           alias-declared: {accounts: [{name: keeper-alias, admin: true}], diskutil: "{{ no_token }}"}
           admin-text: {accounts: [{name: keeper, admin: "false"}], guard: [keeper], diskutil: "{{ no_token }}"}
           only-root: {absent: [keeper], user: root, diskutil: "{{ no_token }}"}
+          password: {accounts: [{name: frank}], passwords: {frank: Test\Pass-1}, diskutil: "{{ no_token }}"}
+          old-home: {accounts: [{name: harry}], passwords: {harry: Test-Pass-1}, diskutil: "{{ no_token }}"}
       loop: "{{ cases | dict2items }}"
       loop_control:
         loop_var: case
